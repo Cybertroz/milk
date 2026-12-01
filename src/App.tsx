@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, MessageCircle, ShoppingBag, X } from 'lucide-react';
 import { AboutPage } from './components/AboutPage';
+import { AdminDispatchPage } from './components/AdminDispatchPage';
 import { CartDrawer } from './components/CartDrawer';
 import { CertificationsPage } from './components/CertificationsPage';
 import { FarmerServicesPage } from './components/FarmerServicesPage';
@@ -558,6 +559,15 @@ export default function App() {
           className={activePage === 'media' ? 'page-block animate-page-in' : 'page-block'}
         >
           <MediaPage />
+        </div>
+
+        <div
+          id="page-admin"
+          data-page-block="admin"
+          hidden={activePage !== 'admin'}
+          className={activePage === 'admin' ? 'page-block animate-page-in' : 'page-block'}
+        >
+          <AdminDispatchPage authUser={authUser} onNavigate={navigateTo} />
         </div>
       </main>
 

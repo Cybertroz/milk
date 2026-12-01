@@ -1,0 +1,492 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated customer profile and default cold-chain delivery preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "defaultAddress": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "preferredZoneId": {
+          "type": "string",
+          "enum": ["limuru-tigoni", "kiambu-ruaka", "nairobi-cbd-westlands", "thika-juja"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Staff dispatch administrator marker document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["dispatch_admin", "super_admin"]
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "grantedAt"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Retail or wholesale dairy order persisted for customer history and dispatch tracking.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^LDF-[0-9]{4,8}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "customerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "deliveryZoneId": {
+          "type": "string",
+          "enum": ["limuru-tigoni", "kiambu-ruaka", "nairobi-cbd-westlands", "thika-juja"]
+        },
+        "deliveryZoneLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "deliveryWindowId": {
+          "type": "string",
+          "enum": ["morning", "afternoon", "evening"]
+        },
+        "deliveryWindowLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "packing", "dispatched", "delivered"]
+        },
+        "estimatedDelivery": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["mpesa", "cash"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["pending", "paid", "failed", "cancelled"]
+        },
+        "mpesaReceiptNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentMessage": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded order line items (max 25)."
+        },
+        "subtotalKes": {
+          "type": "number"
+        },
+        "deliveryFeeKes": {
+          "type": "number"
+        },
+        "totalKes": {
+          "type": "number"
+        },
+        "placedAt": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "uid",
+        "customerName",
+        "customerEmail",
+        "phone",
+        "address",
+        "deliveryZoneId",
+        "deliveryZoneLabel",
+        "deliveryWindowId",
+        "deliveryWindowLabel",
+        "status",
+        "paymentMethod",
+        "paymentStatus",
+        "items",
+        "subtotalKes",
+        "deliveryFeeKes",
+        "totalKes",
+        "placedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BulkQuoteRecord": {
+      "title": "BulkQuoteRecord",
+      "description": "Wholesale institutional crate quote submission.",
+      "type": "object",
+      "properties": {
+        "quoteNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^LDQ-[0-9]{4,8}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "organizationName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 32
+        },
+        "deliveryZoneId": {
+          "type": "string",
+          "enum": ["limuru-tigoni", "kiambu-ruaka", "nairobi-cbd-westlands", "thika-juja"]
+        },
+        "deliveryZoneLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "estimatedDelivery": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded wholesale quote line items (max 20)."
+        },
+        "retailEquivalentKes": {
+          "type": "number"
+        },
+        "estimatedTotalKes": {
+          "type": "number"
+        },
+        "totalSavingsKes": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["requested", "quoted", "fulfilled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "quoteNumber",
+        "uid",
+        "organizationName",
+        "contactName",
+        "phone",
+        "deliveryZoneId",
+        "deliveryZoneLabel",
+        "items",
+        "retailEquivalentKes",
+        "estimatedTotalKes",
+        "totalSavingsKes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FarmerRequest": {
+      "title": "FarmerRequest",
+      "description": "Cooperative member request for veterinary dispatch, AI breeding, LIMDA feeds check-off, or membership.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "farmerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 32
+        },
+        "routeArea": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "serviceType": {
+          "type": "string",
+          "enum": ["vet-dispatch", "ai-breeding", "limda-feeds", "membership"]
+        },
+        "quantityOrHerdSize": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "assigned", "completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "uid",
+        "farmerName",
+        "phone",
+        "routeArea",
+        "serviceType",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "General customer, stockist, or media inquiry sent to Maziwa House.",
+      "type": "object",
+      "properties": {
+        "inquiryId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "topic": {
+          "type": "string",
+          "enum": ["order-support", "stockist-application", "wholesale", "farmer-desk", "media-general"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "responded"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inquiryId",
+        "uid",
+        "name",
+        "email",
+        "topic",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Cooperative newsletter subscription record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "subscribedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "subscribedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile and delivery preferences keyed by Firebase Auth UID."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Dispatch administrator allowlist keyed by Firebase Auth UID."
+    },
+    "/orders/{orderNumber}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Retail and wholesale orders owned by authenticated customers and managed by dispatch admins."
+    },
+    "/quotes/{quoteNumber}": {
+      "schema": { "$ref": "#/entities/BulkQuoteRecord" },
+      "description": "Institutional wholesale quote submissions."
+    },
+    "/farmerRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FarmerRequest" },
+      "description": "Farmer member veterinary, AI, and LIMDA feed check-off requests."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Customer, stockist, and general contact inquiries."
+    },
+    "/newsletter/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Cooperative newsletter subscriptions."
+    }
+  }
+}

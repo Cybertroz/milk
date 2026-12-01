@@ -3,14 +3,11 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  RotateCw,
   ShoppingBag,
 } from 'lucide-react';
 import type { Product } from '../types/dairy';
 import { SHOWCASE_PRODUCTS } from '../utils/catalog';
 import { ResilientImage, isWhiteBackgroundAsset } from './BrandMark';
-import { MilkCrownSplash } from './MilkCrownSplash';
-import { MilkPourStream } from './MilkPourStream';
 import { MilkClickRipple } from './MilkClickRipple';
 
 interface HeroShowcaseProps {
@@ -48,8 +45,6 @@ export function HeroShowcase({
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0 });
   const [stageWidth, setStageWidth] = useState(720);
   const [isDragging, setIsDragging] = useState(false);
-  const [splashPulse, setSplashPulse] = useState(0);
-  const [pourKey, setPourKey] = useState(0);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const phaseStateRef = useRef({
@@ -266,9 +261,6 @@ export function HeroShowcase({
           'linear-gradient(132deg, #f3faff 0%, #e1f2fd 48%, #c9e9fb 100%)',
       }}
     >
-      {/* CSS-based milk pour stream flowing down on page load */}
-      <MilkPourStream />
-
       {/* Dynamic interactive click milk ripples */}
       <MilkClickRipple />
 
@@ -355,7 +347,6 @@ export function HeroShowcase({
                   type="button"
                   data-testid="hero-order-now"
                   onClick={(e) => {
-                    setSplashPulse((n) => n + 1);
                     onOrderProduct(activeProduct, e.currentTarget);
                   }}
                   className="btn-shine inline-flex items-center gap-2 rounded-xl bg-[#0d2433] hover:bg-[#0a74b5] text-white font-semibold px-5 sm:px-6 py-3.5 sm:py-4 text-[11px] sm:text-xs tracking-[0.12em] sm:tracking-[0.14em] uppercase shadow-[0_14px_28px_-12px_rgba(13,36,51,0.45)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[44px]"
@@ -389,18 +380,6 @@ export function HeroShowcase({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-transparent hover:bg-white/75 text-[#0a74b5] hover:text-[#0d2433] font-bold px-3.5 sm:px-4 py-3 text-[11px] sm:text-xs tracking-[0.12em] uppercase transition-colors cursor-pointer min-h-[44px]"
               >
                 <span>Inspect {activeProduct.flavourLabel}</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="hero-pour-milk-btn"
-                onClick={() => {
-                  setPourKey((n) => n + 1);
-                  setSplashPulse((n) => n + 1);
-                }}
-                className="btn-shine inline-flex items-center gap-1.5 rounded-xl bg-[#eef8fe] hover:bg-[#27a8ec] text-[#0a74b5] hover:text-white border border-[#27a8ec]/40 font-bold px-4 py-3.5 text-[11px] sm:text-xs tracking-[0.12em] uppercase transition-colors cursor-pointer min-h-[44px]"
-              >
-                <span>🥛 Pour Milk</span>
               </button>
             </div>
 
@@ -489,13 +468,6 @@ export function HeroShowcase({
                       'radial-gradient(ellipse at center, rgba(13,36,51,0.30) 0%, rgba(10,116,181,0.14) 48%, transparent 74%)',
                   }}
                   aria-hidden="true"
-                />
-
-                {/* Sculpted Liquid Milk Crown Splash flaring behind & cradling the active pack */}
-                <MilkCrownSplash
-                  flavour={activeProduct.flavour}
-                  burstKey={`${activeProduct.id}-${splashPulse}`}
-                  isPaused={isPaused || isDragging}
                 />
 
                 {/* 5-Product Slow, Weighted Continuous 3D Orbital Ring */}
@@ -631,17 +603,6 @@ export function HeroShowcase({
                   className="hidden sm:inline-flex items-center justify-center absolute right-1 lg:right-2 top-[45%] -translate-y-1/2 z-[35] w-10 h-10 rounded-full bg-white/65 hover:bg-white text-[#0d2433] border border-[#0a74b5]/20 shadow-sm backdrop-blur-sm transition-all hover:scale-105 cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="milk-pour-replay-btn"
-                  onClick={() => setPourKey((n) => n + 1)}
-                  title="Replay milk pour animation"
-                  className="absolute top-2 right-2 z-[35] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/85 hover:bg-white text-[#0a74b5] border border-[#0a74b5]/30 text-[11px] font-bold uppercase tracking-wider shadow-xs backdrop-blur-sm transition-all hover:scale-105 cursor-pointer"
-                >
-                  <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Pour Again</span>
                 </button>
 
                 {/* Minimal Unboxed Active Product Caption & Selector Dots */}

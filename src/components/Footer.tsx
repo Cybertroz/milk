@@ -155,6 +155,18 @@ export function Footer({ onNavigate }: FooterProps) {
                   Media Centre
                 </a>
               </li>
+              <li>
+                <a
+                  href="#admin"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('admin');
+                  }}
+                  className="hover:text-[#0a74b5] transition-colors font-bold text-[#0a74b5]"
+                >
+                  Dispatch Admin &amp; Drive
+                </a>
+              </li>
             </ul>
           </div>
 

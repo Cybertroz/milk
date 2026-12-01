@@ -6,7 +6,11 @@ import type {
   BulkQuoteLineInput,
   BulkQuoteRequest,
   CheckoutFormData,
+  ContactInquiryRecord,
+  ContactTopic,
   DeliveryZoneId,
+  FarmerServiceRequestRecord,
+  FarmerServiceType,
 } from './src/types/dairy.ts';
 import {
   DELIVERY_ZONES,
@@ -40,17 +44,27 @@ import {
   SlidingWindowRateLimiter,
   buildSecurityHeaders,
   createLookupCredentials,
+  createSignedAdminSessionToken,
   createSignedEmailSessionToken,
   generateSecureOrderNumber,
   generateSecureQuoteNumber,
+  hashAdminPasscode,
   parseCookiesHeader,
+  timingSafeEqualAscii,
   toPublicOrderReceipt,
   toPublicQuoteReceipt,
+  verifyAdminPasscodeHash,
   verifyRecordAccess,
+  verifySignedAdminSessionToken,
   verifySignedEmailSessionToken,
   type StoredOrderRecord,
   type StoredQuoteRecord,
 } from './src/utils/serverSecurity.ts';
+import {
+  resolveSmtpConfig,
+  sendOrderConfirmationEmail,
+  sendVerificationOtpEmail,
+} from './src/utils/mailer.ts';
 
 interface NewsletterSubscriber {
   email: string;
@@ -61,6 +75,9 @@ interface StoreData {
   orders: StoredOrderRecord[];
   quotes: StoredQuoteRecord[];
   newsletter: NewsletterSubscriber[];
+  farmerRequests: FarmerServiceRequestRecord[];
+  inquiries: ContactInquiryRecord[];
+  adminCredentialHash?: string;
 }
 
 const DATA_DIR = process.env.VERCEL
@@ -165,9 +182,21 @@ async function ensureStoreFile(): Promise<StoreData> {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       quotes: Array.isArray(parsed.quotes) ? parsed.quotes : [],
       newsletter: Array.isArray(parsed.newsletter) ? parsed.newsletter : [],
+      farmerRequests: Array.isArray(parsed.farmerRequests) ? parsed.farmerRequests : [],
+      inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+      adminCredentialHash:
+        typeof parsed.adminCredentialHash === 'string'
+          ? parsed.adminCredentialHash
+          : undefined,
     };
   } catch {
-    const initial: StoreData = { orders: [], quotes: [], newsletter: [] };
+    const initial: StoreData = {
+      orders: [],
+      quotes: [],
+      newsletter: [],
+      farmerRequests: [],
+      inquiries: [],
+    };
     await atomicWriteJson(STORE_PATH, initial);
     return initial;
   }
@@ -310,6 +339,18 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'limuru-dairy-api' });
 });
 
+// Public-safe capability summary (booleans only, never exposes secrets)
+app.get('/api/system/capabilities', (req, res) => {
+  const smtp = resolveSmtpConfig();
+  const mpesa = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+  return res.json({
+    smtpConfigured: smtp.configured,
+    mpesaConfigured: mpesa.isConfigured,
+    mpesaEnv: mpesa.env,
+    firebaseConfigured: true,
+  });
+});
+
 // Check current signed-in email session
 app.get('/api/auth/me', (req, res) => {
   const user = extractAuthenticatedUser(req);
@@ -319,12 +360,12 @@ app.get('/api/auth/me', (req, res) => {
   return res.json({ authenticated: true, user });
 });
 
-// Request a 6-digit email verification code
+// Request a 6-digit email verification code (sends real email when SMTP is configured)
 app.post(
   '/api/auth/request-code',
   enforceRateLimit(authLimiter),
   requireJsonBody,
-  (req, res) => {
+  async (req, res) => {
     if (!verifyMutationOrigin(req)) {
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
@@ -337,13 +378,19 @@ app.post(
     }
 
     const { code, expiresInMinutes } = emailOtpStore.issue(cleanEmail);
-    const hasMailer = Boolean(process.env.SMTP_HOST?.trim());
+    const mailResult = await sendVerificationOtpEmail(
+      cleanEmail,
+      code,
+      expiresInMinutes
+    );
+
     return res.json({
       ok: true,
       email: cleanEmail,
       expiresInMinutes,
-      previewMode: !hasMailer,
-      ...(hasMailer ? {} : { previewCode: code }),
+      emailSent: mailResult.sent,
+      previewMode: !mailResult.sent,
+      ...(mailResult.sent ? {} : { previewCode: code }),
     });
   }
 );
@@ -495,6 +542,28 @@ app.post(
     }
   }
 );
+
+// Return orders linked to the authenticated email session
+app.get('/api/orders/my', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const sessionUser = extractAuthenticatedUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Sign in required to view your order history.' });
+  }
+  try {
+    const store = await readStore();
+    const myOrders = store.orders
+      .filter(
+        (o) =>
+          o.customerEmail &&
+          o.customerEmail.trim().toLowerCase() === sessionUser.email.toLowerCase()
+      )
+      .slice(0, 50)
+      .map(toPublicOrderReceipt);
+    return res.json({ orders: myOrders });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load order history.' });
+  }
+});
 
 // Lookup Persisted Order Receipt (requires matching phone or lookup token)
 app.get(
@@ -1102,6 +1171,379 @@ app.post(
     } catch {
       return res.status(500).json({ error: 'Unable to save subscription right now.' });
     }
+  }
+);
+
+const ALLOWED_FARMER_SERVICE_TYPES = new Set<FarmerServiceType>([
+  'vet-dispatch',
+  'ai-breeding',
+  'limda-feeds',
+  'membership',
+]);
+
+// Persist Farmer Services Request (Veterinary dispatch, AI breeding, LIMDA feeds, or Membership)
+app.post(
+  '/api/farmer-requests',
+  enforceRateLimit(writeLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    try {
+      if (!verifyMutationOrigin(req)) {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
+      const body = req.body as Partial<FarmerServiceRequestRecord>;
+      const farmerName = sanitizeTextInput(body.farmerName, 120);
+      const phone = sanitizeTextInput(body.phone, 32);
+      const routeArea = sanitizeTextInput(body.routeArea, 120);
+      const memberNumber = sanitizeTextInput(body.memberNumber, 40);
+      const quantityOrHerdSize = sanitizeTextInput(body.quantityOrHerdSize, 80);
+      const notes = sanitizeTextInput(body.notes, 500);
+      const serviceType =
+        typeof body.serviceType === 'string' &&
+        ALLOWED_FARMER_SERVICE_TYPES.has(body.serviceType as FarmerServiceType)
+          ? (body.serviceType as FarmerServiceType)
+          : null;
+
+      if (farmerName.length < 2) {
+        return res.status(400).json({ error: 'Please enter the farmer or member name.' });
+      }
+      if (!normalizeKenyanPhone(phone)) {
+        return res.status(400).json({ error: 'Please enter a valid Kenyan phone number (e.g. 0712345678).' });
+      }
+      if (routeArea.length < 2) {
+        return res.status(400).json({ error: 'Please enter your collection centre or village route.' });
+      }
+      if (!serviceType) {
+        return res.status(400).json({ error: 'Please choose a valid farmer service type.' });
+      }
+
+      const record: FarmerServiceRequestRecord = {
+        requestId: `FRM-${crypto.randomInt(10000000, 100000000)}`,
+        ...(memberNumber ? { memberNumber } : {}),
+        farmerName,
+        phone,
+        routeArea,
+        serviceType,
+        ...(quantityOrHerdSize ? { quantityOrHerdSize } : {}),
+        ...(notes ? { notes } : {}),
+        status: 'submitted',
+        createdAt: new Date().toLocaleString('en-KE', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+      };
+
+      await updateStore((store) => {
+        store.farmerRequests.unshift(record);
+        if (store.farmerRequests.length > 1000) {
+          store.farmerRequests.length = 1000;
+        }
+      });
+
+      return res.status(201).json({ request: record });
+    } catch {
+      return res.status(500).json({ error: 'Unable to submit farmer request right now.' });
+    }
+  }
+);
+
+const ALLOWED_CONTACT_TOPICS = new Set<ContactTopic>([
+  'order-support',
+  'stockist-application',
+  'wholesale',
+  'farmer-desk',
+  'media-general',
+]);
+
+// Persist General / Stockist / Support Contact Inquiry
+app.post(
+  '/api/contact',
+  enforceRateLimit(writeLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    try {
+      if (!verifyMutationOrigin(req)) {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
+      const body = req.body as Partial<ContactInquiryRecord>;
+      const name = sanitizeTextInput(body.name, 120);
+      const email = sanitizeAndValidateEmail(body.email);
+      const phone = sanitizeTextInput(body.phone, 32);
+      const message = sanitizeTextInput(body.message, 1000);
+      const topic =
+        typeof body.topic === 'string' &&
+        ALLOWED_CONTACT_TOPICS.has(body.topic as ContactTopic)
+          ? (body.topic as ContactTopic)
+          : null;
+
+      if (name.length < 2) {
+        return res.status(400).json({ error: 'Please enter your name.' });
+      }
+      if (!email) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      if (!topic) {
+        return res.status(400).json({ error: 'Please select an inquiry topic.' });
+      }
+      if (message.length < 5) {
+        return res.status(400).json({ error: 'Please enter a message (at least 5 characters).' });
+      }
+
+      const record: ContactInquiryRecord = {
+        inquiryId: `INQ-${crypto.randomInt(10000000, 100000000)}`,
+        name,
+        email,
+        ...(phone ? { phone } : {}),
+        topic,
+        message,
+        status: 'open',
+        createdAt: new Date().toLocaleString('en-KE', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+      };
+
+      await updateStore((store) => {
+        store.inquiries.unshift(record);
+        if (store.inquiries.length > 1000) {
+          store.inquiries.length = 1000;
+        }
+      });
+
+      return res.status(201).json({ inquiry: record });
+    } catch {
+      return res.status(500).json({ error: 'Unable to submit inquiry right now.' });
+    }
+  }
+);
+
+function getConfiguredAdminEmails(): Set<string> {
+  const configured = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set(['nduurapeter@gmail.com', ...configured]);
+}
+
+function extractAdminActor(req: Request): { actor: string; method: 'email' | 'passcode' } | null {
+  const adminToken = req.get('x-admin-token');
+  if (adminToken) {
+    const verified = verifySignedAdminSessionToken(adminToken);
+    if (verified) {
+      return { actor: verified.actor, method: 'passcode' };
+    }
+  }
+
+  const user = extractAuthenticatedUser(req);
+  if (user && user.verified && getConfiguredAdminEmails().has(user.email.toLowerCase())) {
+    return { actor: user.email, method: 'email' };
+  }
+
+  return null;
+}
+
+app.get('/api/admin/status', async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (adminActor) {
+    return res.json({
+      authenticated: true,
+      actor: adminActor.actor,
+      mode: adminActor.method,
+      needsSetup: false,
+    });
+  }
+  const store = await readStore();
+  const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
+  const needsSetup = !hasEnvPasscode && !store.adminCredentialHash;
+  return res.json({
+    authenticated: false,
+    needsSetup,
+  });
+});
+
+// One-time first-run admin passcode setup (active ONLY when ADMIN_PASSCODE env is unset and no hash exists yet)
+app.post(
+  '/api/admin/claim',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    if (process.env.ADMIN_PASSCODE?.trim()) {
+      return res.status(403).json({
+        error: 'Admin passcode is managed by server environment configuration.',
+      });
+    }
+    const rawPasscode = sanitizeTextInput((req.body as { passcode?: unknown })?.passcode, 128);
+    if (rawPasscode.length < 8) {
+      return res.status(400).json({
+        error: 'Choose an admin passcode of at least 8 characters.',
+      });
+    }
+
+    const claimed = await updateStore((store) => {
+      if (store.adminCredentialHash) return false;
+      store.adminCredentialHash = hashAdminPasscode(rawPasscode);
+      return true;
+    });
+
+    if (!claimed) {
+      return res.status(409).json({
+        error: 'Admin access has already been claimed. Please sign in with the existing passcode.',
+      });
+    }
+
+    const token = createSignedAdminSessionToken('dispatch-staff');
+    return res.json({ ok: true, adminToken: token, actor: 'dispatch-staff' });
+  }
+);
+
+// Verify staff admin passcode against ADMIN_PASSCODE env (takes precedence) or claimed scrypt hash
+app.post(
+  '/api/admin/login',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const rawPasscode = sanitizeTextInput((req.body as { passcode?: unknown })?.passcode, 128);
+    if (!rawPasscode) {
+      return res.status(400).json({ error: 'Enter the staff dispatch passcode.' });
+    }
+
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    if (envPasscode) {
+      if (!timingSafeEqualAscii(rawPasscode, envPasscode)) {
+        return res.status(401).json({ error: 'Incorrect staff passcode.' });
+      }
+      const token = createSignedAdminSessionToken('dispatch-staff');
+      return res.json({ ok: true, adminToken: token, actor: 'dispatch-staff' });
+    }
+
+    const store = await readStore();
+    if (!store.adminCredentialHash) {
+      return res.status(409).json({
+        error: 'Admin passcode has not been initialized yet. Complete first-run setup first.',
+      });
+    }
+    if (!verifyAdminPasscodeHash(rawPasscode, store.adminCredentialHash)) {
+      return res.status(401).json({ error: 'Incorrect staff passcode.' });
+    }
+
+    const token = createSignedAdminSessionToken('dispatch-staff');
+    return res.json({ ok: true, adminToken: token, actor: 'dispatch-staff' });
+  }
+);
+
+app.get('/api/admin/overview', async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor) {
+    return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+  }
+  try {
+    const store = await readStore();
+    return res.json({
+      orders: store.orders.slice(0, 100).map(toPublicOrderReceipt),
+      quotes: store.quotes.slice(0, 100).map(toPublicQuoteReceipt),
+      farmerRequests: store.farmerRequests.slice(0, 100),
+      inquiries: store.inquiries.slice(0, 100),
+      newsletterCount: store.newsletter.length,
+    });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load dispatch overview.' });
+  }
+});
+
+app.patch(
+  '/api/admin/orders/:orderNumber/status',
+  requireJsonBody,
+  async (req, res) => {
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const orderNumber = String(req.params.orderNumber || '').trim().toUpperCase();
+    const rawStatus = (req.body as { status?: unknown })?.status;
+    if (
+      rawStatus !== 'confirmed' &&
+      rawStatus !== 'packing' &&
+      rawStatus !== 'dispatched' &&
+      rawStatus !== 'delivered'
+    ) {
+      return res.status(400).json({ error: 'Invalid order dispatch status.' });
+    }
+    const est = sanitizeTextInput((req.body as { estimatedDelivery?: unknown })?.estimatedDelivery, 160);
+
+    const updated = await updateStore((store) => {
+      const target = store.orders.find((o) => o.orderNumber === orderNumber);
+      if (!target) return null;
+      target.status = rawStatus;
+      if (est) target.estimatedDelivery = est;
+      return toPublicOrderReceipt(target);
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+    return res.json({ order: updated });
+  }
+);
+
+app.patch(
+  '/api/admin/farmer-requests/:requestId/status',
+  requireJsonBody,
+  async (req, res) => {
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const requestId = String(req.params.requestId || '').trim().toUpperCase();
+    const rawStatus = (req.body as { status?: unknown })?.status;
+    if (rawStatus !== 'submitted' && rawStatus !== 'assigned' && rawStatus !== 'completed') {
+      return res.status(400).json({ error: 'Invalid request status.' });
+    }
+
+    const updated = await updateStore((store) => {
+      const target = store.farmerRequests.find((r) => r.requestId === requestId);
+      if (!target) return null;
+      target.status = rawStatus;
+      return target;
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Farmer request not found.' });
+    }
+    return res.json({ request: updated });
+  }
+);
+
+app.patch(
+  '/api/admin/inquiries/:inquiryId/status',
+  requireJsonBody,
+  async (req, res) => {
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const inquiryId = String(req.params.inquiryId || '').trim().toUpperCase();
+    const rawStatus = (req.body as { status?: unknown })?.status;
+    if (rawStatus !== 'open' && rawStatus !== 'responded') {
+      return res.status(400).json({ error: 'Invalid inquiry status.' });
+    }
+
+    const updated = await updateStore((store) => {
+      const target = store.inquiries.find((i) => i.inquiryId === inquiryId);
+      if (!target) return null;
+      target.status = rawStatus;
+      return target;
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Inquiry not found.' });
+    }
+    return res.json({ inquiry: updated });
   }
 );
 

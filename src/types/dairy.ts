@@ -25,7 +25,8 @@ export type PageRoute =
   | 'farmer-services'
   | 'certifications'
   | 'gallery'
-  | 'media';
+  | 'media'
+  | 'admin';
 
 export type DeliveryZoneId =
   | 'limuru-tigoni'
@@ -106,6 +107,8 @@ export interface AuthUser {
   displayName: string;
   signedInAt: string;
   verified: boolean;
+  uid?: string;
+  provider?: 'email-otp' | 'google';
 }
 
 export interface CheckoutFormData {
@@ -183,6 +186,43 @@ export interface BulkQuoteReceipt {
   estimatedTotalKes: number;
   totalSavingsKes: number;
   notes: string;
+  createdAt: string;
+}
+
+export type FarmerServiceType =
+  | 'vet-dispatch'
+  | 'ai-breeding'
+  | 'limda-feeds'
+  | 'membership';
+
+export interface FarmerServiceRequestRecord {
+  requestId: string;
+  memberNumber?: string;
+  farmerName: string;
+  phone: string;
+  routeArea: string;
+  serviceType: FarmerServiceType;
+  quantityOrHerdSize?: string;
+  notes?: string;
+  status: 'submitted' | 'assigned' | 'completed';
+  createdAt: string;
+}
+
+export type ContactTopic =
+  | 'order-support'
+  | 'stockist-application'
+  | 'wholesale'
+  | 'farmer-desk'
+  | 'media-general';
+
+export interface ContactInquiryRecord {
+  inquiryId: string;
+  name: string;
+  email: string;
+  phone?: string;
+  topic: ContactTopic;
+  message: string;
+  status: 'open' | 'responded';
   createdAt: string;
 }
 

@@ -64,6 +64,10 @@ export function parseHashRoute(hash: string): ParsedHashRoute {
     return { page: 'media' };
   }
 
+  if (cleaned === 'admin') {
+    return { page: 'admin' };
+  }
+
   return { page: 'home' };
 }
 

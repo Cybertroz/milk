@@ -25,6 +25,7 @@ const VALID_PAGES = new Set<PageRoute>([
   'shop',
   'gallery',
   'media',
+  'admin',
 ]);
 
 export function parseWpInitialPage(raw: unknown): PageRoute | null {

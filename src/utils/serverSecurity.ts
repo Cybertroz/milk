@@ -153,19 +153,20 @@ export function buildSecurityHeaders(options: {
 }): Record<string, string> {
   // Keeps AI Studio iframe embedding intact (omits X-Frame-Options & restrictive frame-ancestors).
   const scriptSrc = options.isDev
-    ? "script-src 'self' 'unsafe-inline'"
-    : "script-src 'self'";
+    ? "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com"
+    : "script-src 'self' https://apis.google.com https://accounts.google.com";
   const connectSrc = options.isDev
-    ? "connect-src 'self' ws: wss:"
-    : "connect-src 'self'";
+    ? "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
+    : "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com";
 
   const csp = [
     "default-src 'self'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://*.googleusercontent.com",
     "media-src 'self' blob:",
+    "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
     connectSrc,
     "object-src 'none'",
     "base-uri 'self'",
@@ -366,3 +367,77 @@ export function parseCookiesHeader(cookieHeader: unknown): Record<string, string
   return result;
 }
 
+export function hashAdminPasscode(passcode: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyAdminPasscodeHash(passcode: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derivedHex = crypto.scryptSync(passcode, salt, 64).toString('hex');
+    return timingSafeEqualAscii(derivedHex, expectedHex);
+  } catch {
+    return false;
+  }
+}
+
+export function createSignedAdminSessionToken(
+  actor: string,
+  now = Date.now()
+): string {
+  const payloadObj = {
+    role: 'dispatch_admin',
+    actor,
+    exp: now + 12 * 60 * 60_000,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sigHex = crypto
+    .createHmac('sha256', getSessionSigningKey())
+    .update(`admin:${payloadB64}`)
+    .digest('hex');
+  return `${payloadB64}.${sigHex}`;
+}
+
+export function verifySignedAdminSessionToken(
+  token: unknown,
+  now = Date.now()
+): { actor: string; exp: number } | null {
+  if (typeof token !== 'string') return null;
+  const trimmed = token.trim();
+  const dotIdx = trimmed.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const payloadB64 = trimmed.slice(0, dotIdx);
+  const providedSig = trimmed.slice(dotIdx + 1);
+  if (!/^[a-f0-9]{64}$/i.test(providedSig)) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSigningKey())
+    .update(`admin:${payloadB64}`)
+    .digest('hex');
+
+  if (!timingSafeEqualAscii(providedSig.toLowerCase(), expectedSig.toLowerCase())) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8')
+    ) as { role?: string; actor?: string; exp?: number };
+    if (
+      parsed.role !== 'dispatch_admin' ||
+      typeof parsed.actor !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      now > parsed.exp
+    ) {
+      return null;
+    }
+    return { actor: parsed.actor, exp: parsed.exp };
+  } catch {
+    return null;
+  }
+}
