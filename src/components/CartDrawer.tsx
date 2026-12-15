@@ -44,6 +44,7 @@ import {
   parseSavedOrderLookup,
   type SavedOrderLookup,
 } from '../utils/security';
+import { auth, saveOrderToFirestore } from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { ProductStudioVisual } from './BrandMark';
 import { EmailSignInPanel } from './EmailSignInPanel';
@@ -55,6 +56,8 @@ interface CartDrawerProps {
   cart: CartItem[];
   authUser: AuthUser | null;
   sessionToken?: string | null;
+  initialZoneId?: DeliveryZoneId;
+  initialWindowId?: DeliveryWindowId;
   onSignedIn: (user: AuthUser, token?: string) => void;
   onSignOut: () => void;
   onClose: () => void;
@@ -164,6 +167,8 @@ export function CartDrawer({
   cart,
   authUser,
   sessionToken,
+  initialZoneId,
+  initialWindowId,
   onSignedIn,
   onSignOut,
   onClose,
@@ -180,8 +185,9 @@ export function CartDrawer({
     phone: '',
     address: '',
     paymentMethod: 'mpesa',
-    deliveryZoneId: 'limuru-tigoni',
-    deliveryWindowId: 'morning',
+    deliveryZoneId: initialZoneId ?? 'limuru-tigoni',
+    deliveryWindowId: initialWindowId ?? 'morning',
+    orderFrequency: 'one-time',
   });
   const [errors, setErrors] = useState<
     Partial<Record<keyof CheckoutFormData, string>>
@@ -234,6 +240,15 @@ export function CartDrawer({
   }, [authUser]);
 
   useEffect(() => {
+    if (!initialZoneId && !initialWindowId) return;
+    setForm((prev) => ({
+      ...prev,
+      ...(initialZoneId ? { deliveryZoneId: initialZoneId } : {}),
+      ...(initialWindowId ? { deliveryWindowId: initialWindowId } : {}),
+    }));
+  }, [initialZoneId, initialWindowId]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -258,6 +273,9 @@ export function CartDrawer({
         saveOrderToHistory(confirmedOrder);
       } catch {
         // Ignore storage quota errors
+      }
+      if (auth.currentUser?.emailVerified) {
+        void saveOrderToFirestore(confirmedOrder).catch(() => {});
       }
       onClearCart();
     },
@@ -1246,25 +1264,69 @@ export function CartDrawer({
                               deliveryWindowId: win.id,
                             }))
                           }
-                          className={`p-2 text-left border transition-all cursor-pointer flex flex-col justify-between ${
+                          className={`p-2 text-left border transition-all cursor-pointer flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-[#27a8ec] ${
                             isSelected
                               ? 'bg-[#0d2433] border-[#0d2433] text-white shadow-sm'
                               : 'bg-white border-[#c3e8fb] text-[#0d2433] hover:bg-[#dff1fb]'
                           }`}
                         >
-                          <div className="text-[10px] font-extrabold uppercase tracking-wider truncate">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider truncate">
                             {win.label.replace(' Route', '').replace(' Express', '')}
                           </div>
                           <div
-                            className={`text-[9px] font-semibold truncate mt-1 ${
+                            className={`text-[10px] font-semibold truncate mt-1 ${
                               isSelected ? 'text-[#8fd5f7]' : 'text-[#0a74b5]'
                             }`}
                           >
                             {win.timeRange}
                           </div>
+                          <div
+                            className={`text-[9.5px] truncate mt-0.5 ${
+                              isSelected ? 'text-white/85' : 'text-[#1b394d]'
+                            }`}
+                          >
+                            {win.cutoffTime}
+                          </div>
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Delivery Cadence Toggle (One-time vs Repeat Weekly) */}
+                <div>
+                  <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5] mb-1.5">
+                    Delivery Schedule
+                  </span>
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Delivery schedule">
+                    <button
+                      type="button"
+                      aria-pressed={(form.orderFrequency ?? 'one-time') === 'one-time'}
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, orderFrequency: 'one-time' }))
+                      }
+                      className={`min-h-[38px] px-3 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+                        (form.orderFrequency ?? 'one-time') === 'one-time'
+                          ? 'bg-[#0d2433] border-[#0d2433] text-white'
+                          : 'bg-white border-[#c3e8fb] text-[#0d2433] hover:bg-[#dff1fb]'
+                      }`}
+                    >
+                      One-time dispatch
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={form.orderFrequency === 'weekly'}
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, orderFrequency: 'weekly' }))
+                      }
+                      className={`min-h-[38px] px-3 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+                        form.orderFrequency === 'weekly'
+                          ? 'bg-[#0d2433] border-[#0d2433] text-white'
+                          : 'bg-white border-[#c3e8fb] text-[#0d2433] hover:bg-[#dff1fb]'
+                      }`}
+                    >
+                      Repeat weekly van drop
+                    </button>
                   </div>
                 </div>
 
@@ -1275,7 +1337,7 @@ export function CartDrawer({
                   stage="confirmed"
                 />
 
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#0d2433]/75 pt-0.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-[#1b394d] pt-0.5">
                   <span className="inline-flex items-center gap-1">
                     <Truck className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
                     <span>{selectedZone.eta}</span>
@@ -1289,13 +1351,13 @@ export function CartDrawer({
               {/* Totals Breakdown */}
               <div className="bg-[#eef8fe] p-4 space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-[#0d2433]/75">Subtotal</span>
+                  <span className="text-[#1b394d]">Subtotal</span>
                   <span className="font-bold tabular-nums">
                     KES {summary.subtotalKes}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#0d2433]/75">
+                  <span className="text-[#1b394d]">
                     Delivery ({selectedZone.region})
                   </span>
                   <span
@@ -1479,10 +1541,14 @@ export function CartDrawer({
                         <MessageCircle className="w-4 h-4" aria-hidden="true" />
                         <span>Order on WhatsApp</span>
                       </a>
+
+                      <p className="text-xs leading-relaxed text-[#1b394d] text-center pt-1">
+                        24h Cold-Chain Guarantee: Any spoiled or damaged pack delivered above 4°C is replaced or refunded on our next dispatch van.
+                      </p>
                     </div>
                   </form>
                 ) : (
-                  <p className="text-[11px] text-[#0d2433]/65 text-center">
+                  <p className="text-xs text-[#1b394d] text-center">
                     Delivery address, M-Pesa / Cash checkout, and WhatsApp dispatch unlock immediately after email verification above.
                   </p>
                 )}

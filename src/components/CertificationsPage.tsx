@@ -19,9 +19,9 @@ const QUALITY_CHECKPOINTS = [
   {
     icon: ThermometerSnowflake,
     step: '02 · Cold-Chain Hygiene',
-    title: 'Clean-In-Place Pasteurization & Cooling',
+    title: 'Sanitized Pasteurization & Cooling',
     detail:
-      'Automated CIP stainless-steel lines and calibrated holding temperatures safeguard live Relish yoghurt cultures and Limuru Fresh 90-day aseptic ESL/UHT cartons.',
+      'Automated closed-loop cleaning sanitizes stainless-steel lines between every batch to protect live Relish yoghurt cultures and 90-day shelf-stable Limuru Fresh whole milk without preservatives.',
   },
   {
     icon: ShieldCheck,
@@ -95,7 +95,7 @@ export function CertificationsPage({ onNavigate }: CertificationsPageProps) {
       </section>
 
       {/* Plant Hygiene & Ushirika Cooperative Excellence Showcase (Pale Sky) */}
-      <section className="bg-[#dff1fb]/65 border-y border-[#c3e8fb] py-12 sm:py-16 lg:py-20">
+      <section className="cv-section bg-[#dff1fb]/65 border-y border-[#c3e8fb] py-12 sm:py-16 lg:py-20">
         <div className="site-container layout-split-6-6 gap-8 items-center">
           <div>
             <div className="bg-white rounded-2xl p-3 border border-[#c3e8fb] shadow-[0_20px_50px_-24px_rgba(13,36,51,0.16)]">

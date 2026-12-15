@@ -28,10 +28,11 @@ export function LimuruDairyLogo({
             alt="Limuru Fresh Co-operative logo"
             width={1844}
             height={1141}
-            decoding="async"
-            loading="lazy"
+            decoding="sync"
+            loading="eager"
+            fetchPriority="high"
             onError={() => setLogoFailed(true)}
-            className="h-12 sm:h-14 w-auto object-contain shrink-0 drop-shadow-[0_4px_12px_rgba(13,36,51,0.18)]"
+            className="h-10 sm:h-12 lg:h-14 w-auto object-contain shrink-0 drop-shadow-[0_4px_12px_rgba(13,36,51,0.18)]"
           />
         ) : (
           <svg
@@ -184,6 +185,8 @@ export function ResilientImage({
   className = '',
   fallbackLabel,
   loading = 'lazy',
+  decoding = 'async',
+  fetchPriority,
   width,
   height,
 }: {
@@ -192,6 +195,8 @@ export function ResilientImage({
   className?: string;
   fallbackLabel?: string;
   loading?: 'eager' | 'lazy';
+  decoding?: 'async' | 'sync' | 'auto';
+  fetchPriority?: 'high' | 'low' | 'auto';
   width?: number;
   height?: number;
 }) {
@@ -222,17 +227,19 @@ export function ResilientImage({
       width={resolvedWidth}
       height={resolvedHeight}
       referrerPolicy="no-referrer"
-      decoding="async"
+      decoding={decoding}
       loading={loading}
+      fetchPriority={fetchPriority}
       onError={() => setFailed(true)}
       className={className}
     />
   );
 }
 
+const STUDIO_CUTOUT_RE = /(removebg|design_b|LIMURU_FRESH_LOGO)/i;
 const OPAQUE_PHOTO_EXT = /\.(jpe?g|webp)(\?.*)?$/i;
 
-export function ProductStudioVisual({
+export const ProductStudioVisual = React.memo(function ProductStudioVisual({
   src,
   alt,
   className = '',
@@ -248,7 +255,7 @@ export function ProductStudioVisual({
   loading?: 'eager' | 'lazy';
 }) {
   const whiteBg = isWhiteBackgroundAsset(src);
-  const isPhotoAsset = OPAQUE_PHOTO_EXT.test(src);
+  const isPhotoAsset = OPAQUE_PHOTO_EXT.test(src) && !STUDIO_CUTOUT_RE.test(src);
 
   return (
     <div
@@ -260,9 +267,9 @@ export function ProductStudioVisual({
     >
       {glowColor && !isPhotoAsset && (
         <div
-          className="pointer-events-none absolute left-1/2 top-[45%] -translate-x-1/2 -translate-y-1/2 w-5/6 h-5/6 rounded-full blur-2xl opacity-80"
+          className="pointer-events-none absolute left-1/2 top-[45%] -translate-x-1/2 -translate-y-1/2 w-[92%] h-[92%] rounded-full opacity-85"
           style={{
-            background: `radial-gradient(circle, ${glowColor} 0%, rgba(223,241,251,0) 70%)`,
+            background: `radial-gradient(circle, ${glowColor} 0%, ${glowColor} 18%, rgba(223,241,251,0) 68%)`,
           }}
           aria-hidden="true"
         />
@@ -320,6 +327,230 @@ export function ProductStudioVisual({
         />
       )}
     </div>
+  );
+});
+
+export function CooperativeTrustMarksStrip({
+  onSelectCertifications,
+}: {
+  onSelectCertifications?: () => void;
+}) {
+  const logoUrl = resolveAssetUrl(UPLOADED_ASSETS.logo);
+
+  return (
+    <section
+      data-testid="cooperative-trust-marks"
+      aria-label="Certified cooperative marks and brands"
+      className="bg-[#eef8fe]/80 border-y border-[#c3e8fb] py-8 sm:py-10"
+    >
+      <div className="site-container space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+            Official Standards, Brands &amp; Farmer Ownership Marks
+          </div>
+          {onSelectCertifications && (
+            <button
+              type="button"
+              onClick={onSelectCertifications}
+              className="text-xs font-bold text-[#0a74b5] hover:text-[#0d2433] underline underline-offset-4 cursor-pointer self-start sm:self-auto"
+            >
+              Inspect Laboratory &amp; Regulatory Records →
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+          {/* 1. Official Limuru Fresh Co-op Wordmark */}
+          <div className="bg-white rounded-xl border border-[#c3e8fb] p-3.5 flex items-center gap-3">
+            <img
+              src={logoUrl}
+              alt="Limuru Fresh Official Logo"
+              width={1844}
+              height={1141}
+              loading="lazy"
+              decoding="async"
+              className="h-9 w-auto object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#0d2433] leading-tight">
+                Limuru Fresh
+              </div>
+              <div className="text-[11px] font-medium text-[#1b394d]">
+                Co-op Milk Brand
+              </div>
+            </div>
+          </div>
+
+          {/* 2. KEBS Diamond Standardization Mark (S#11894) */}
+          <div className="bg-white rounded-xl border border-[#c3e8fb] p-3.5 flex items-center gap-3">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <path
+                d="M24 3L45 24L24 45L3 24L24 3Z"
+                fill="#eef8fe"
+                stroke="#0a74b5"
+                strokeWidth="2.5"
+              />
+              <circle cx="24" cy="24" r="10.5" fill="#ffffff" stroke="#0d2433" strokeWidth="2" />
+              <path
+                d="M19.5 24.5L22.5 27.5L29 20.5"
+                stroke="#0a74b5"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#0d2433] leading-tight">
+                KEBS Mark
+              </div>
+              <div className="text-[11px] font-semibold text-[#0a74b5] tabular-nums">
+                Permit S#11894
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Kenya Dairy Board Shield Seal */}
+          <div className="bg-white rounded-xl border border-[#c3e8fb] p-3.5 flex items-center gap-3">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <path
+                d="M24 4L39 10.5V22.5C39 32.5 32.5 40 24 44C15.5 40 9 32.5 9 22.5V10.5L24 4Z"
+                fill="#dff1fb"
+                stroke="#0a74b5"
+                strokeWidth="2.4"
+              />
+              <path
+                d="M24 14C24 14 18.5 20.5 18.5 24.8C18.5 28.05 20.96 30.5 24 30.5C27.04 30.5 29.5 28.05 29.5 24.8C29.5 20.5 24 14 24 14Z"
+                fill="#0d2433"
+              />
+            </svg>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#0d2433] leading-tight">
+                Kenya Dairy Board
+              </div>
+              <div className="text-[11px] font-medium text-[#1b394d]">
+                Licensed Processor
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Relish Probiotic Yoghurt Seal */}
+          <div className="bg-white rounded-xl border border-[#c3e8fb] p-3.5 flex items-center gap-3">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <circle cx="24" cy="24" r="20" fill="#fff5f8" stroke="#e11d74" strokeWidth="2.2" />
+              <circle cx="24" cy="24" r="13" fill="#ffffff" stroke="#0a74b5" strokeWidth="1.6" strokeDasharray="3 3" />
+              <text
+                x="24"
+                y="27"
+                textAnchor="middle"
+                fill="#0d2433"
+                fontSize="10"
+                fontWeight="800"
+                fontFamily="Plus Jakarta Sans, sans-serif"
+              >
+                R+
+              </text>
+            </svg>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#0d2433] leading-tight">
+                Relish Yoghurt
+              </div>
+              <div className="text-[11px] font-medium text-[#1b394d]">
+                Live Probiotics
+              </div>
+            </div>
+          </div>
+
+          {/* 5. LIMDA Feeds Seal */}
+          <div className="bg-white rounded-xl border border-[#c3e8fb] p-3.5 flex items-center gap-3">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect x="4" y="4" width="40" height="40" rx="10" fill="#eef8fe" stroke="#16a34a" strokeWidth="2.2" />
+              <path
+                d="M15 31C19 20 28 15 34 15C33 23 28 31 15 31Z"
+                fill="#16a34a"
+                fillOpacity="0.2"
+                stroke="#15803d"
+                strokeWidth="2"
+              />
+            </svg>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#0d2433] leading-tight">
+                LIMDA Feeds
+              </div>
+              <div className="text-[11px] font-medium text-[#1b394d]">
+                Check-off Nutrition
+              </div>
+            </div>
+          </div>
+
+          {/* 6. Since 1962 Heritage Seal */}
+          <div className="bg-white rounded-xl border border-[#c3e8fb] p-3.5 flex items-center gap-3">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 48 48"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <circle cx="24" cy="24" r="20" fill="#0d2433" />
+              <circle cx="24" cy="24" r="16" stroke="#8fd5f7" strokeWidth="1.5" />
+              <text
+                x="24"
+                y="27"
+                textAnchor="middle"
+                fill="#8fd5f7"
+                fontSize="10.5"
+                fontWeight="800"
+                fontFamily="Plus Jakarta Sans, sans-serif"
+              >
+                1962
+              </text>
+            </svg>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#0d2433] leading-tight">
+                Since 1962
+              </div>
+              <div className="text-[11px] font-medium text-[#1b394d]">
+                11,850 Co-op Farms
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

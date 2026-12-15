@@ -22,12 +22,18 @@ import {
 import {
   clearOrderHistory,
   getStoredOrderHistory,
+  SEED_PAST_ORDERS,
 } from '../utils/orderStorage.ts';
+import { auth, subscribeUserOrdersFromFirestore } from '../lib/firebase';
+import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { EmailSignInPanel } from './EmailSignInPanel';
+
+const SEED_ORDER_NUMBERS = new Set(SEED_PAST_ORDERS.map((o) => o.orderNumber));
 
 interface UserProfileModalProps {
   isOpen: boolean;
   authUser: AuthUser | null;
+  sessionToken?: string | null;
   onSignedIn: (user: AuthUser, token?: string) => void;
   onSignOut: () => void;
   onClose: () => void;
@@ -39,6 +45,7 @@ interface UserProfileModalProps {
 export function UserProfileModal({
   isOpen,
   authUser,
+  sessionToken,
   onSignedIn,
   onSignOut,
   onClose,
@@ -47,16 +54,86 @@ export function UserProfileModal({
   onOrdersCleared,
 }: UserProfileModalProps) {
   const [orders, setOrders] = useState<OrderReceipt[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersSyncLabel, setOrdersSyncLabel] = useState('');
   const [reorderSuccessMsg, setReorderSuccessMsg] = useState('');
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    setReorderSuccessMsg('');
+    setConfirmingClear(false);
+
+    if (!authUser) {
       setOrders(getStoredOrderHistory());
-      setReorderSuccessMsg('');
-      setConfirmingClear(false);
+      setOrdersLoading(false);
+      setOrdersSyncLabel('Guest Device Preview');
+      return;
     }
-  }, [isOpen]);
+
+    let cancelled = false;
+    const mergedMap = new Map<string, OrderReceipt>();
+    const normalizedEmail = authUser.email.trim().toLowerCase();
+
+    for (const localOrd of getStoredOrderHistory()) {
+      if (
+        !SEED_ORDER_NUMBERS.has(localOrd.orderNumber) &&
+        (!localOrd.customerEmail || localOrd.customerEmail.trim().toLowerCase() === normalizedEmail)
+      ) {
+        mergedMap.set(localOrd.orderNumber, localOrd);
+      }
+    }
+
+    setOrders(Array.from(mergedMap.values()));
+    setOrdersLoading(true);
+    setOrdersSyncLabel('Synced Account History');
+
+    const headers: Record<string, string> = {};
+    if (sessionToken) {
+      headers['Authorization'] = `Bearer ${sessionToken}`;
+    }
+
+    fetch(resolveApiUrl('/api/orders/my'), {
+      credentials: 'same-origin',
+      headers: buildApiHeaders(headers),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const ct = res.headers.get('content-type') ?? '';
+        if (!ct.includes('application/json')) return;
+        const data = (await res.json()) as { orders?: OrderReceipt[] };
+        if (cancelled || !Array.isArray(data.orders)) return;
+        for (const srvOrd of data.orders) {
+          mergedMap.set(srvOrd.orderNumber, srvOrd);
+        }
+        setOrders(Array.from(mergedMap.values()));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setOrdersLoading(false);
+      });
+
+    let unsubscribeFirestore: (() => void) | undefined;
+    if (auth.currentUser?.uid && auth.currentUser.uid === authUser.uid && auth.currentUser.emailVerified) {
+      try {
+        unsubscribeFirestore = subscribeUserOrdersFromFirestore(authUser.uid, (fsOrders) => {
+          if (cancelled) return;
+          for (const fsOrd of fsOrders) {
+            mergedMap.set(fsOrd.orderNumber, fsOrd);
+          }
+          setOrders(Array.from(mergedMap.values()));
+          setOrdersLoading(false);
+        });
+      } catch {
+        // Ignore if Firestore index or session is offline
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      unsubscribeFirestore?.();
+    };
+  }, [isOpen, authUser, sessionToken]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -192,7 +269,9 @@ export function UserProfileModal({
             </div>
 
             <div className="flex items-center gap-2 text-xs self-start sm:self-center shrink-0">
-              <span className="text-[#0d2433]/75 font-semibold">Cached Orders:</span>
+              <span className="text-[#0d2433]/75 font-semibold">
+                {authUser ? 'Account Orders:' : 'Cached Orders:'}
+              </span>
               <span
                 data-testid="profile-order-count-badge"
                 className="px-2.5 py-1 bg-[#0d2433] text-white font-extrabold tabular-nums"
@@ -226,6 +305,11 @@ export function UserProfileModal({
               <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#0d2433]">
                 My Orders ({orders.length})
               </h3>
+              {ordersSyncLabel && (
+                <span className="text-[10px] font-semibold text-[#0a74b5]">
+                  · {ordersLoading ? 'Syncing…' : ordersSyncLabel}
+                </span>
+              )}
             </div>
             {orders.length > 0 && (
               confirmingClear ? (

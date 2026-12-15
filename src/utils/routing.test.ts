@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildHashUrl, parseHashRoute } from './routing';
+import {
+  buildBrowserUrl,
+  buildHashUrl,
+  getPageMetadata,
+  parseBrowserRoute,
+  parseHashRoute,
+} from './routing';
+import { filterCooperativeLocations } from './locations';
 
 test('parseHashRoute maps top-level menu hashes cleanly', () => {
   assert.deepEqual(parseHashRoute(''), { page: 'home' });
@@ -51,3 +58,28 @@ test('buildHashUrl creates clean short hashes for pages and About sections', () 
   assert.equal(buildHashUrl('about', 'history'), '#history');
   assert.equal(buildHashUrl('about', 'vision-values'), '#vision-values');
 });
+
+test('parseBrowserRoute and buildBrowserUrl support clean SEO paths and fallback hashes', () => {
+  assert.deepEqual(parseBrowserRoute('/', ''), { page: 'home' });
+  assert.deepEqual(parseBrowserRoute('/shop', ''), { page: 'shop' });
+  assert.deepEqual(parseBrowserRoute('/farmer-services', ''), { page: 'farmer-services' });
+  assert.deepEqual(parseBrowserRoute('/about', '#history'), {
+    page: 'about',
+    sectionId: 'history',
+  });
+  assert.equal(buildBrowserUrl('home'), '/');
+  assert.equal(buildBrowserUrl('shop'), '/shop');
+  assert.equal(buildBrowserUrl('about', 'history'), '/about#history');
+  assert.match(getPageMetadata('shop').title, /Shop Limuru Fresh/i);
+});
+
+test('filterCooperativeLocations filters collection centres and retail stockists', () => {
+  const tigoni = filterCooperativeLocations('Tigoni', 'collection-centre');
+  assert.equal(tigoni.length, 1);
+  assert.equal(tigoni[0].id, 'tigoni-cooling');
+
+  const stockists = filterCooperativeLocations('', 'stockist');
+  assert.ok(stockists.length >= 4);
+  assert.ok(stockists.every((loc) => loc.category === 'stockist'));
+});
+

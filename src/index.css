@@ -19,6 +19,8 @@ html {
 
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.65;
   background-color: #ffffff;
   color: #0d2433;
   overflow-x: clip;
@@ -28,9 +30,10 @@ body {
 /* WordPress host theme isolation wrapper */
 .limuru-dairy-app {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 16px;
   color: #0d2433;
   background-color: #ffffff;
-  line-height: 1.5;
+  line-height: 1.65;
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
@@ -123,6 +126,12 @@ body {
   display: none !important;
 }
 
+/* Skip layout and paint work for off-screen sections until near viewport */
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 560px;
+}
+
 /* Primary nav layout: clean 2-col touch grid / collapsible drawer on phones (<768px), inline bar on tablets & desktops */
 @layer components {
   .nav-scroll-row {
@@ -180,11 +189,11 @@ body {
 }
 
 .layout-hero-copy {
-  order: 1;
+  order: 2;
 }
 
 .layout-hero-stage {
-  order: 2;
+  order: 1;
 }
 
 @media (min-width: 768px) {
@@ -198,6 +207,14 @@ body {
   .layout-hero-split {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     align-items: center;
+  }
+
+  .layout-hero-copy {
+    order: 1;
+  }
+
+  .layout-hero-stage {
+    order: 2;
   }
 
   .layout-split-6-6 {
@@ -332,6 +349,42 @@ body {
   transform: none;
 }
 
+/* Architectural curtain reveal for signature showcase cards */
+[data-reveal='curtain'] {
+  transition:
+    opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.72s cubic-bezier(0.16, 1, 0.3, 1),
+    clip-path 0.78s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.reveal-ready [data-reveal='curtain']:not(.is-visible) {
+  opacity: 0.15;
+  transform: translateY(20px);
+  clip-path: inset(14% 0 0 0 round 16px);
+}
+
+.reveal-ready [data-reveal='curtain'].is-visible {
+  opacity: 1;
+  transform: none;
+  clip-path: inset(0 0 0 0 round 16px);
+}
+
+@keyframes hairlineExpandX {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.animate-hairline-x {
+  transform-origin: left center;
+  animation: hairlineExpandX 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Subtle light shine sweep on hover */
 .btn-shine {
   position: relative;
@@ -432,6 +485,72 @@ body {
 
 .animate-wave-2 {
   animation: waveSway2 15s ease-in-out infinite;
+}
+
+/* Full-page rising milk fill & continuous SVG milk-flow wave paths */
+@keyframes milkFillPage {
+  0% {
+    transform: translate3d(0, 88%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0%, 0);
+  }
+}
+
+@keyframes milkWaveAcross {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-25%, -4px, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes milkWaveAcrossReverse {
+  0% {
+    transform: translate3d(-50%, 2px, 0);
+  }
+  50% {
+    transform: translate3d(-25%, -3px, 0);
+  }
+  100% {
+    transform: translate3d(0, 2px, 0);
+  }
+}
+
+@keyframes milkFlowIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-3%, 18px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.milk-flow-fill {
+  animation: milkFillPage 1.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.milk-flow-wave-track {
+  width: 200%;
+  animation: milkWaveAcross 11.5s linear infinite;
+  will-change: transform;
+}
+
+.milk-flow-wave-track-slow {
+  width: 200%;
+  animation: milkWaveAcrossReverse 17s linear infinite;
+  will-change: transform;
+}
+
+.animate-milk-flow-in {
+  animation: milkFlowIn 1.15s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Rising bubbles */
@@ -753,6 +872,10 @@ body {
   height: 100%;
   transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
   transform-style: preserve-3d;
+}
+
+.flip-card-scene:hover .flip-card-inner,
+.flip-card-scene.is-flipped .flip-card-inner {
   will-change: transform;
 }
 
@@ -912,13 +1035,13 @@ body {
     transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 280ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 240ms ease;
-  will-change: transform;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .product-tilt-card:hover {
     --tilt-ty: -5px;
     --tilt-tz: 8px;
+    will-change: transform;
     transition:
       transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
       box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -945,6 +1068,112 @@ body {
   transition: opacity 260ms ease;
 }
 
+/* Higgsfield AI Cinema Camera Motion Presets (GPU-composited transform & opacity only) */
+@keyframes cinemaDollyPush {
+  0% {
+    transform: scale(1.01) translate3d(0, 0.5%, 0);
+  }
+  50% {
+    transform: scale(1.13) translate3d(-1.2%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.01) translate3d(0, 0.5%, 0);
+  }
+}
+
+@keyframes cinemaOrbitalArc {
+  0% {
+    transform: perspective(1200px) scale(1.09) rotateY(-5deg) translate3d(-2%, 0, 0);
+  }
+  50% {
+    transform: perspective(1200px) scale(1.12) rotateY(5deg) translate3d(2%, -1.2%, 0);
+  }
+  100% {
+    transform: perspective(1200px) scale(1.09) rotateY(-5deg) translate3d(-2%, 0, 0);
+  }
+}
+
+@keyframes cinemaCraneSweep {
+  0% {
+    transform: scale(1.14) translate3d(0, 4%, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1.8%, -3.5%, 0);
+  }
+  100% {
+    transform: scale(1.14) translate3d(0, 4%, 0);
+  }
+}
+
+@keyframes cinemaMacroDrift {
+  0% {
+    transform: scale(1.16) rotate(-0.8deg) translate3d(-1.5%, 1%, 0);
+  }
+  33% {
+    transform: scale(1.22) rotate(0.6deg) translate3d(1.6%, -0.8%, 0);
+  }
+  66% {
+    transform: scale(1.19) rotate(0.3deg) translate3d(-0.8%, -1.6%, 0);
+  }
+  100% {
+    transform: scale(1.16) rotate(-0.8deg) translate3d(-1.5%, 1%, 0);
+  }
+}
+
+.cinema-preset-dolly {
+  animation: cinemaDollyPush 11s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+.cinema-preset-orbit {
+  animation: cinemaOrbitalArc 12s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
+}
+
+.cinema-preset-crane {
+  animation: cinemaCraneSweep 13s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+.cinema-preset-macro {
+  animation: cinemaMacroDrift 9.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cinema-is-paused {
+  animation-play-state: paused !important;
+}
+
+@keyframes heroAmbientGlint {
+  0% {
+    transform: translate3d(-35%, -10%, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.42;
+  }
+  55% {
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate3d(135%, 12%, 0) rotate(-18deg);
+    opacity: 0;
+  }
+}
+
+.animate-hero-glint {
+  animation: heroAmbientGlint 9.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Shop Virtual Tour Guided Camera Pan Rig (GPU transform only) */
+.tour-camera-rig {
+  transition:
+    transform 820ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 620ms ease;
+  will-change: transform;
+}
+
 /* Reduced motion support */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -954,6 +1183,7 @@ body {
   .hero-carousel-slot,
   .product-tilt-card,
   .product-tilt-card:hover .product-tilt-pack,
+  .tour-camera-rig,
   .animate-header-in,
   .animate-nav-item,
   .animate-dropdown-in,
@@ -965,6 +1195,12 @@ body {
   .animate-milk-splash-burst,
   .animate-milk-lip-rise,
   .animate-milk-droplet,
+  .animate-milk-pour,
+  .animate-milk-ripple,
+  .animate-milk-flow-in,
+  .milk-flow-fill,
+  .milk-flow-wave-track,
+  .milk-flow-wave-track-slow,
   .animate-turntable-ring,
   .animate-orbit-ring,
   .animate-light-sweep,
@@ -979,12 +1215,20 @@ body {
   .animate-toast-in,
   .animate-cart-pop,
   .animate-view-fade,
+  .cinema-preset-dolly,
+  .cinema-preset-orbit,
+  .cinema-preset-crane,
+  .cinema-preset-macro,
+  .animate-hero-glint,
+  .animate-hairline-x,
   .heading-underline::after,
-  [data-reveal='up'] {
+  [data-reveal='up'],
+  [data-reveal='curtain'] {
     animation: none !important;
     transition: none !important;
     opacity: 1 !important;
     transform: none !important;
+    clip-path: none !important;
   }
 
   .product-tilt-glare {
@@ -993,6 +1237,22 @@ body {
 
   .flip-card-inner {
     transition: none !important;
+    transform: none !important;
+  }
+
+  .flip-card-scene.is-flipped .flip-card-front {
+    display: none !important;
+  }
+
+  .flip-card-back {
+    transform: none !important;
+    display: none;
+  }
+
+  .flip-card-scene.is-flipped .flip-card-back {
+    display: flex !important;
+    z-index: 3;
+    pointer-events: auto;
   }
 }
 
@@ -1015,6 +1275,7 @@ body {
   .print-hide,
   header .nav-scroll-row,
   [data-testid="floating-checkout-bar"],
+  [data-testid="mobile-bottom-bar"],
   [data-testid="cart-toast"],
   .animate-bubble,
   .animate-fly-cart {

@@ -4,8 +4,11 @@ import { ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
 import { GALLERY_ITEMS } from '../content/dairyContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
 
+const GALLERY_BATCH_SIZE = 12;
+
 export function GalleryPage() {
   const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [visibleLimit, setVisibleLimit] = useState<number>(GALLERY_BATCH_SIZE);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const categories = useMemo(() => {
@@ -23,6 +26,12 @@ export function GalleryPage() {
     if (activeCategory === 'All') return GALLERY_ITEMS;
     return GALLERY_ITEMS.filter((item) => item.category === activeCategory);
   }, [activeCategory]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleLimit),
+    [filteredItems, visibleLimit]
+  );
+  const remainingCount = Math.max(0, filteredItems.length - visibleItems.length);
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -54,6 +63,7 @@ export function GalleryPage() {
 
   const handleSelectCategory = (category: string) => {
     setActiveCategory(category);
+    setVisibleLimit(GALLERY_BATCH_SIZE);
     setLightboxIndex(null);
   };
 
@@ -121,17 +131,17 @@ export function GalleryPage() {
 
       <section className="py-10 sm:py-14 lg:py-16">
         <div className="site-container">
-          {/* Masonry Photo Grid with smooth filter cross-fade */}
+          {/* Responsive CSS Grid (avoids expensive multi-column reflows) + progressive batching */}
           <div
             key={activeCategory}
             data-testid="gallery-grid"
-            className="animate-view-fade columns-1 sm:columns-2 lg:columns-3 gap-4 sm:gap-6 space-y-4 sm:space-y-6"
+            className="animate-view-fade grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 items-start"
           >
-            {filteredItems.map((item, idx) => (
+            {visibleItems.map((item, idx) => (
               <figure
                 key={item.id}
                 data-testid={`gallery-item-${item.id}`}
-                className="break-inside-avoid relative group rounded-2xl bg-white border border-[#c3e8fb] hover:border-[#27a8ec] overflow-hidden transition-all duration-300 shadow-[0_12px_32px_-24px_rgba(13,36,51,0.16)] hover:shadow-[0_20px_44px_-22px_rgba(10,116,181,0.28)]"
+                className="cv-section relative group rounded-2xl bg-white border border-[#c3e8fb] hover:border-[#27a8ec] overflow-hidden transition-all duration-300 shadow-[0_12px_32px_-24px_rgba(13,36,51,0.16)] hover:shadow-[0_20px_44px_-22px_rgba(10,116,181,0.28)]"
               >
                 <button
                   type="button"
@@ -146,15 +156,15 @@ export function GalleryPage() {
                         alt={item.title}
                         loading="lazy"
                         glowColor="rgba(39, 168, 236, 0.24)"
-                        className={`w-full ${item.aspectClass} p-2`}
+                        className="w-full aspect-[4/3] p-2"
                         imgClassName="transition-transform duration-500 group-hover:scale-[1.03]"
                       />
                     ) : (
                       <ResilientImage
                         src={item.image}
                         alt={item.title}
-                        loading="lazy"
-                        className={`w-full ${item.aspectClass} object-cover object-[50%_20%] transition-transform duration-500 group-hover:scale-[1.03]`}
+                        loading={idx < 3 ? 'eager' : 'lazy'}
+                        className="w-full aspect-[4/3] object-cover object-[50%_20%] transition-transform duration-500 group-hover:scale-[1.03]"
                       />
                     )}
                     <span
@@ -183,6 +193,26 @@ export function GalleryPage() {
               </figure>
             ))}
           </div>
+
+          {remainingCount > 0 && (
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                data-testid="gallery-load-more"
+                onClick={() => setVisibleLimit((prev) => prev + GALLERY_BATCH_SIZE)}
+                className="btn-shine rounded-xl bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider px-6 py-3.5 transition-colors cursor-pointer"
+              >
+                Load {Math.min(GALLERY_BATCH_SIZE, remainingCount)} More Photos ({remainingCount} left)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(filteredItems.length)}
+                className="rounded-xl bg-[#eef8fe] hover:bg-[#dff1fb] border border-[#c3e8fb] text-[#0d2433] text-xs font-bold uppercase tracking-wider px-5 py-3.5 transition-colors cursor-pointer"
+              >
+                Show All ({filteredItems.length})
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

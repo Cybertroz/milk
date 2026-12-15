@@ -80,3 +80,46 @@ export function buildHashUrl(page: PageRoute, sectionId?: string): string {
   }
   return `#${page}`;
 }
+
+export function parseBrowserRoute(pathname: string, hash: string): ParsedHashRoute {
+  if (hash && hash !== '#') {
+    return parseHashRoute(hash);
+  }
+  const cleanPath = pathname.replace(/^\/+|\/+$/g, '').trim().toLowerCase();
+  if (!cleanPath || cleanPath === 'home' || cleanPath === 'index.html') {
+    return { page: 'home' };
+  }
+  return parseHashRoute(`#${cleanPath}`);
+}
+
+export function buildBrowserUrl(page: PageRoute, sectionId?: string): string {
+  if (sectionId && ABOUT_SECTION_ALIASES[sectionId]) {
+    return `/about#${ABOUT_SECTION_ALIASES[sectionId]}`;
+  }
+  if (sectionId) {
+    return `/${page}#${sectionId}`;
+  }
+  return page === 'home' ? '/' : `/${page}`;
+}
+
+export function getPageMetadata(page: PageRoute): { title: string } {
+  switch (page) {
+    case 'shop':
+      return { title: 'Shop Limuru Fresh & Relish Yoghurt | Limuru Dairy Co-op' };
+    case 'about':
+      return { title: 'About Us & Heritage Since 1962 | Limuru Dairy Co-op' };
+    case 'farmer-services':
+      return { title: 'Farmer Services, Collection Centres & Stockists | Limuru Dairy' };
+    case 'certifications':
+      return { title: 'KEBS & Kenya Dairy Board Certifications | Limuru Dairy' };
+    case 'gallery':
+      return { title: 'Cooperative Photo Gallery | Limuru Dairy Co-op' };
+    case 'media':
+      return { title: 'Media Centre & Releases | Limuru Dairy Co-op' };
+    case 'admin':
+      return { title: 'Dispatch Admin Portal | Limuru Dairy Co-op' };
+    default:
+      return { title: "Limuru Dairy Farmers' Co-operative Society | Limuru Fresh & Relish" };
+  }
+}
+

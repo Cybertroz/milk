@@ -3,6 +3,7 @@ import type {
   BulkQuoteRequest,
   CartItem,
   CheckoutFormData,
+  DairyBundle,
   DeliveryWindowId,
   DeliveryWindowOption,
   DeliveryZone,
@@ -27,71 +28,70 @@ export const STANDARD_DELIVERY_FEE_KES = 200;
 export const WHATSAPP_NUMBER_E164 = '254713833814';
 
 export const UPLOADED_ASSETS = {
-  logo: '/assets/aistudio/LIMURU_FRESH_LOGO__2__-_Copy_726569a9.png',
-  strawberry100: '/assets/aistudio/150-removebg-preview__1__d91627ef.png',
-  strawberry150: '/assets/aistudio/150-removebg-preview__1__d91627ef.png',
-  strawberry250: '/assets/aistudio/250_straw-removebg-preview__1__1cee3171.png',
-  strawberry500: '/assets/aistudio/500_straw-removebg-preview__1__9f36e748.png',
-  strawberry1L: '/assets/aistudio/1litre_s-removebg-preview__2__ca6944ba.png',
-  strawberry2L: '/assets/aistudio/2litre-removebg-preview__1__5e0b4ed9.png',
-  vanilla100: '/assets/aistudio/150-removebg-preview__1__d91627ef.png',
-  vanilla150: '/assets/aistudio/150-removebg-preview__1__d91627ef.png',
-  vanilla250: '/assets/aistudio/250-removebg-preview_f9a7124d.png',
-  vanilla500: '/assets/aistudio/500-removebg-preview__5__bfe74132.png',
-  vanilla2L: '/assets/aistudio/IMG_5021-removebg-preview__1__3ac120c3.png',
-  vanilla3L: '/assets/aistudio/IMG_5029-removebg-preview__1___1__7ac7d5e9.png',
-  vanilla5L: '/assets/aistudio/5litre-removebg-preview__1__8281a889.png',
-  lemonBiscuit500: '/assets/aistudio/lemon_design_b_0ba95b62.png',
-  passion500: '/assets/aistudio/passion_design_b_4ff26a5f.png',
-  longLifeMilk500: '/assets/aistudio/maziwa-1__2_-removebg-preview__5__ef5427d8.png',
-  lalaPlain1L: '/assets/aistudio/1ltr-removebg-preview__2__-_Copy_df92a049.png',
-  limdaFeeds: '/assets/aistudio/limda_group-removebg-preview__2__-_Copy_b1e2a916.png',
-  milkCartons: '/assets/aistudio/milk_cartons_f9659651.jpeg',
-  managerPortrait: '/assets/aistudio/IMG_8883_4b8bedb4.jpg',
-  collectionCentre: '/assets/aistudio/_MG_9703_8fc03d2e.JPG',
-  plantEquipment: '/assets/aistudio/IMG_5759_37aab0de.JPG',
-  plantInspection: '/assets/aistudio/IMG_8980_58a394cd.jpg',
-  ushirikaGroup: '/assets/aistudio/IMG_9045_2e1e054e.jpg',
-  delegationSigning: '/assets/aistudio/IMG_8924_f52553d9.jpg',
-  leadershipHandshake: '/assets/aistudio/IMG_8904_086f8e12.jpg',
-  gardenHandshake: '/assets/aistudio/IMG_8909_b50584ef.jpg',
-  stageHandshake: '/assets/aistudio/IMG_8104_c231dfd9.jpg',
-  tastingRoom: '/assets/aistudio/IMG_8003_9838f803.jpg',
-  podiumAddress: '/assets/aistudio/IMG_8113_8a54a225.jpg',
-  stageWelcome: '/assets/aistudio/IMG_8106_dd212b3b.jpg',
-  treePlanting: '/assets/aistudio/_DSC1622_2d268ac1.JPG',
-  treeWatering: '/assets/aistudio/_DSC1625_b3b69202.JPG',
-  hygienePrep: '/assets/aistudio/_DSC1634_a8af3e20.JPG',
-  plantTanks: '/assets/aistudio/_DSC1663_662fa75b.JPG',
-  plantDriveway: '/assets/aistudio/IMG_6293_7a029c5c.JPG',
-  yardBriefing: '/assets/aistudio/IMG_6303_489ddcb8.JPG',
-  plantPiping: '/assets/aistudio/IMG_6314_059ee2dd.JPG',
-  plantValves: '/assets/aistudio/IMG_6325_5237ff89.JPG',
-  maziwaFleet: '/assets/aistudio/IMG_6295_27a85e44.JPG',
-  centreVisit: '/assets/aistudio/IMG_7781__2__1f70f768.JPG',
-  digitalScale: '/assets/aistudio/IMG_7815__2__66751618.JPG',
-  intakeBriefing: '/assets/aistudio/IMG_7832_f32eaf76.JPG',
-  hqBanner: '/assets/aistudio/IMG_7773_2424efcb.JPG',
-  csrCraftArtisans: '/assets/aistudio/IMG_0428__2__e7f6b55c.JPG',
-  csrBeadedHandbag: '/assets/aistudio/IMG_0433__2__64b262cd.JPG',
-  csrYoghurtSharing: '/assets/aistudio/IMG_0496_bd6e1da1.JPG',
-  csrFoodBriefing: '/assets/aistudio/IMG_0505_1e6fb00e.JPG',
-  csrChildrenGroup: '/assets/aistudio/IMG_0455_c747daf8.JPG',
-  csrChildRelishCup: '/assets/aistudio/IMG_0472_590e4c9e.JPG',
-  csrHostFellowship: '/assets/aistudio/IMG_0408__2__4b74aca0.JPG',
-  csrCommunityMeal: '/assets/aistudio/IMG_0419_7e68ca6e.JPG',
-  csrIndoorGathering: '/assets/aistudio/IMG_0409_d1493bb1.JPG',
-  csrCrateHandover: '/assets/aistudio/IMG_0509__2__49c79c68.JPG',
-  csrCompoundPortrait: '/assets/aistudio/IMG_0389_4e8dfba6.JPG',
-  csrCelebrationGroup: '/assets/aistudio/IMG_0398_1317e502.JPG',
-  eslArt: '/assets/aistudio/esl_art_8d78dfe3.png',
-  scrollingVet: '/assets/aistudio/Scrolling_Vet_-_Copy_0deeb412.jpg',
-  coolingCentre: '/assets/aistudio/IMG_4751_6b954f0d.jpg',
-  vetExtension: '/assets/aistudio/IMG_7707__2__26f52958.jpg',
-  plantProductTeam: '/assets/aistudio/IMG_5958_7709b32c.JPG',
-  plantYardTour: '/assets/aistudio/edit_21_017b5c23.JPG',
-  maziwaHouse: '/assets/aistudio/Maziwa_hse_555665bd.jpeg',
-  plantReception: '/assets/aistudio/DSC_0127_fbb33261.jpg',
+  logo: '/assets/aistudio/LIMURU_FRESH_LOGO__2__-_Copy_726569a9.webp',
+  strawberry100: '/assets/aistudio/150-removebg-preview__1__d91627ef.webp',
+  strawberry150: '/assets/aistudio/150-removebg-preview__1__d91627ef.webp',
+  strawberry250: '/assets/aistudio/250_straw-removebg-preview__1__1cee3171.webp',
+  strawberry500: '/assets/aistudio/500_straw-removebg-preview__1__9f36e748.webp',
+  strawberry1L: '/assets/aistudio/1litre_s-removebg-preview__2__ca6944ba.webp',
+  strawberry2L: '/assets/aistudio/2litre-removebg-preview__1__5e0b4ed9.webp',
+  vanilla100: '/assets/aistudio/150-removebg-preview__1__d91627ef.webp',
+  vanilla150: '/assets/aistudio/150-removebg-preview__1__d91627ef.webp',
+  vanilla250: '/assets/aistudio/250-removebg-preview_f9a7124d.webp',
+  vanilla500: '/assets/aistudio/500-removebg-preview__5__bfe74132.webp',
+  vanilla2L: '/assets/aistudio/IMG_5021-removebg-preview__1__3ac120c3.webp',
+  vanilla3L: '/assets/aistudio/IMG_5029-removebg-preview__1___1__7ac7d5e9.webp',
+  vanilla5L: '/assets/aistudio/5litre-removebg-preview__1__8281a889.webp',
+  lemonBiscuit500: '/assets/aistudio/lemon_design_b_0ba95b62.webp',
+  passion500: '/assets/aistudio/passion_design_b_4ff26a5f.webp',
+  longLifeMilk500: '/assets/aistudio/maziwa-1__2_-removebg-preview__5__ef5427d8.webp',
+  lalaPlain1L: '/assets/aistudio/1ltr-removebg-preview__2__-_Copy_df92a049.webp',
+  limdaFeeds: '/assets/aistudio/limda_group-removebg-preview__2__-_Copy_b1e2a916.webp',
+  milkCartons: '/assets/aistudio/milk_cartons_f9659651.webp',
+  managerPortrait: '/assets/aistudio/IMG_8883_4b8bedb4.webp',
+  collectionCentre: '/assets/aistudio/_MG_9703_8fc03d2e.webp',
+  plantEquipment: '/assets/aistudio/IMG_5759_37aab0de.webp',
+  plantInspection: '/assets/aistudio/IMG_8980_58a394cd.webp',
+  ushirikaGroup: '/assets/aistudio/IMG_9045_2e1e054e.webp',
+  delegationSigning: '/assets/aistudio/IMG_8924_f52553d9.webp',
+  leadershipHandshake: '/assets/aistudio/IMG_8904_086f8e12.webp',
+  gardenHandshake: '/assets/aistudio/IMG_8909_b50584ef.webp',
+  stageHandshake: '/assets/aistudio/IMG_8104_c231dfd9.webp',
+  tastingRoom: '/assets/aistudio/IMG_8003_9838f803.webp',
+  podiumAddress: '/assets/aistudio/IMG_8113_8a54a225.webp',
+  stageWelcome: '/assets/aistudio/IMG_8106_dd212b3b.webp',
+  treePlanting: '/assets/aistudio/_DSC1622_2d268ac1.webp',
+  treeWatering: '/assets/aistudio/_DSC1625_b3b69202.webp',
+  hygienePrep: '/assets/aistudio/_DSC1634_a8af3e20.webp',
+  plantTanks: '/assets/aistudio/_DSC1663_662fa75b.webp',
+  plantDriveway: '/assets/aistudio/IMG_6293_7a029c5c.webp',
+  yardBriefing: '/assets/aistudio/IMG_6303_489ddcb8.webp',
+  plantPiping: '/assets/aistudio/IMG_6314_059ee2dd.webp',
+  plantValves: '/assets/aistudio/IMG_6325_5237ff89.webp',
+  maziwaFleet: '/assets/aistudio/IMG_6295_27a85e44.webp',
+  centreVisit: '/assets/aistudio/IMG_7781__2__1f70f768.webp',
+  digitalScale: '/assets/aistudio/IMG_7815__2__66751618.webp',
+  intakeBriefing: '/assets/aistudio/IMG_7832_f32eaf76.webp',
+  hqBanner: '/assets/aistudio/IMG_7773_2424efcb.webp',
+  csrCraftArtisans: '/assets/aistudio/IMG_0428__2__e7f6b55c.webp',
+  csrBeadedHandbag: '/assets/aistudio/IMG_0433__2__64b262cd.webp',
+  csrYoghurtSharing: '/assets/aistudio/IMG_0496_bd6e1da1.webp',
+  csrFoodBriefing: '/assets/aistudio/IMG_0505_1e6fb00e.webp',
+  csrChildrenGroup: '/assets/aistudio/IMG_0455_c747daf8.webp',
+  csrChildRelishCup: '/assets/aistudio/IMG_0472_590e4c9e.webp',
+  csrHostFellowship: '/assets/aistudio/IMG_0408__2__4b74aca0.webp',
+  csrCommunityMeal: '/assets/aistudio/IMG_0419_7e68ca6e.webp',
+  csrIndoorGathering: '/assets/aistudio/IMG_0409_d1493bb1.webp',
+  csrCrateHandover: '/assets/aistudio/IMG_0509__2__49c79c68.webp',
+  csrCompoundPortrait: '/assets/aistudio/IMG_0389_4e8dfba6.webp',
+  csrCelebrationGroup: '/assets/aistudio/IMG_0398_1317e502.webp',
+  scrollingVet: '/assets/aistudio/Scrolling_Vet_-_Copy_0deeb412.webp',
+  coolingCentre: '/assets/aistudio/IMG_4751_6b954f0d.webp',
+  vetExtension: '/assets/aistudio/IMG_7707__2__26f52958.webp',
+  plantProductTeam: '/assets/aistudio/IMG_5958_7709b32c.webp',
+  plantYardTour: '/assets/aistudio/edit_21_017b5c23.webp',
+  maziwaHouse: '/assets/aistudio/Maziwa_hse_555665bd.webp',
+  plantReception: '/assets/aistudio/DSC_0127_fbb33261.webp',
 } as const;
 
 export const PRODUCT_IMAGES = {
@@ -170,7 +170,7 @@ export const PRODUCTS: Product[] = [
     litres: 0.5,
     priceKes: 70,
     image: UPLOADED_ASSETS.longLifeMilk500,
-    description: 'Pure homogenized 90-day UHT milk straight from Limuru highlands.',
+    description: 'Pure homogenized highland whole milk sealed to stay fresh unopened for 90 days—no preservatives.',
     showcaseOrder: 5,
     glowColor: 'rgba(10, 116, 181, 0.32)',
   },
@@ -313,6 +313,50 @@ export const PRODUCTS: Product[] = [
 export const SHOWCASE_PRODUCTS: Product[] = PRODUCTS.filter(
   (p) => p.showcaseOrder !== undefined
 ).sort((a, b) => (a.showcaseOrder ?? 0) - (b.showcaseOrder ?? 0));
+
+export const HOME_BUNDLES: DairyBundle[] = [
+  {
+    id: 'breakfast-box',
+    title: 'Breakfast Box',
+    subtitle: 'Built for school mornings, tea & parfaits',
+    badge: 'Free Delivery · Most Popular',
+    contentsSummary: '12 × 500ml Long Life Milk · 1 × 2L Vanilla · 1 × 1L Strawberry · 2 × 500ml Lemon Biscuit',
+    items: [
+      { productId: 'long-life-milk-500ml', quantity: 12 },
+      { productId: 'vanilla-2l', quantity: 1 },
+      { productId: 'strawberry-1l', quantity: 1 },
+      { productId: 'lemon-biscuit-500ml', quantity: 2 },
+    ],
+    totalKes: 1510,
+    image: UPLOADED_ASSETS.milkCartons,
+  },
+  {
+    id: 'family-weekly',
+    title: 'Family Weekly Box',
+    subtitle: 'Full-week household yoghurt & pantry milk',
+    badge: 'Free Delivery · Family Value',
+    contentsSummary: '1 × 3L Vanilla · 1 × 2L Strawberry · 10 × 500ml Long Life Milk · 2 × 500ml Passion',
+    items: [
+      { productId: 'vanilla-3l', quantity: 1 },
+      { productId: 'strawberry-2l', quantity: 1 },
+      { productId: 'long-life-milk-500ml', quantity: 10 },
+      { productId: 'passion-500ml', quantity: 2 },
+    ],
+    totalKes: 1670,
+    image: UPLOADED_ASSETS.strawberry500,
+  },
+  {
+    id: 'weekly-milk-plan',
+    title: 'Weekly Milk Plan',
+    subtitle: 'Full 12-litre pantry case restocked weekly',
+    badge: 'Weekly Plan · Free Delivery',
+    frequencyLabel: 'Weekly van drop · Pause or adjust anytime',
+    contentsSummary: '24 × 500ml Long Life Whole Milk (12 Litres · 90-Day Shelf Life)',
+    items: [{ productId: 'long-life-milk-500ml', quantity: 24 }],
+    totalKes: 1680,
+    image: UPLOADED_ASSETS.longLifeMilk500,
+  },
+];
 
 export const FLAVOUR_TABS: Array<{ key: FlavourKey; label: string }> = [
   { key: 'all', label: 'All Products' },
@@ -512,6 +556,7 @@ export const DELIVERY_WINDOWS: DeliveryWindowOption[] = [
     id: 'morning',
     label: 'Morning Route',
     timeRange: '8:00 AM – 11:30 AM',
+    cutoffTime: 'Order by 6:30 AM same day',
     description: 'Fresh sunrise cold-chain dispatch from Limuru dairy plant',
     etaBadge: 'Expected Arrival: 8:00 AM – 11:30 AM',
   },
@@ -519,6 +564,7 @@ export const DELIVERY_WINDOWS: DeliveryWindowOption[] = [
     id: 'afternoon',
     label: 'Afternoon Route',
     timeRange: '1:00 PM – 4:30 PM',
+    cutoffTime: 'Order by 11:30 AM same day',
     description: 'Refrigerated transit for home estates & institutional deliveries',
     etaBadge: 'Expected Arrival: 1:00 PM – 4:30 PM',
   },
@@ -526,6 +572,7 @@ export const DELIVERY_WINDOWS: DeliveryWindowOption[] = [
     id: 'evening',
     label: 'Evening Express',
     timeRange: '5:00 PM – 7:30 PM',
+    cutoffTime: 'Order by 3:30 PM same day',
     description: 'Direct estate cold drop before evening dinner & tea',
     etaBadge: 'Expected Arrival: 5:00 PM – 7:30 PM',
   },
@@ -808,24 +855,60 @@ export function validateBulkQuoteRequest(
 
 export function recommendProductFromQuiz(answers: QuizAnswers): {
   product: Product;
+  recommendedQty: number;
+  totalLitresLabel: string;
+  totalPriceKes: number;
+  packSummary: string;
   reason: string;
 } {
   const mood = answers.mood ?? 'fruity';
   const quantity = answers.quantity ?? 'single';
 
   if (mood === 'everyday') {
+    const product = PRODUCTS.find((p) => p.id === 'long-life-milk-500ml')!;
+    const recommendedQty = quantity === 'family' ? 12 : quantity === 'medium' ? 3 : 1;
+    const totalLitresLabel =
+      quantity === 'family' ? '6L Half-Case' : quantity === 'medium' ? '1.5L' : '500ml';
+    const packSummary =
+      quantity === 'family'
+        ? '12 × 500ml Sealed Carton (6L)'
+        : quantity === 'medium'
+          ? '3 × 500ml Packs (1.5L)'
+          : '1 × 500ml Pouch';
     return {
-      product: PRODUCTS.find((p) => p.id === 'long-life-milk-500ml')!,
+      product,
+      recommendedQty,
+      totalLitresLabel,
+      totalPriceKes: product.priceKes * recommendedQty,
+      packSummary,
       reason:
-        'Wholesome 90-day Limuru Fresh Long Life Milk keeps your pantry stocked with pure highland nutrition anytime.',
+        quantity === 'family'
+          ? 'A 12-pack carton (6 litres) of 90-day Limuru Fresh milk keeps household tea, porridge, and cereal covered without crowding the fridge.'
+          : 'Pure 90-day Limuru Fresh milk stays fresh unopened in your pantry—ideal for morning tea and cooking anytime.',
     };
   }
 
   if (mood === 'indulgent') {
+    const product = PRODUCTS.find((p) => p.id === 'lemon-biscuit-500ml')!;
+    const recommendedQty = quantity === 'family' ? 6 : quantity === 'medium' ? 3 : 1;
+    const totalLitresLabel =
+      quantity === 'family' ? '3L Full Tray' : quantity === 'medium' ? '1.5L' : '500ml';
+    const packSummary =
+      quantity === 'family'
+        ? '6 × 500ml Full Tray (3L)'
+        : quantity === 'medium'
+          ? '3 × 500ml Bottles (1.5L)'
+          : '1 × 500ml Bottle';
     return {
-      product: PRODUCTS.find((p) => p.id === 'lemon-biscuit-500ml')!,
+      product,
+      recommendedQty,
+      totalLitresLabel,
+      totalPriceKes: product.priceKes * recommendedQty,
+      packSummary,
       reason:
-        'Relish Lemon Biscuit pairs bright citrus zest with warm biscuit creaminess for an effortless dessert-style treat.',
+        quantity === 'family'
+          ? 'A full 6-bottle chilled tray (3 litres) of Relish Lemon Biscuit gives every family member an indulgent citrus-biscuit dessert cup.'
+          : 'Relish Lemon Biscuit pairs bright citrus zest with warm biscuit creaminess for an effortless dessert-style treat.',
     };
   }
 
@@ -836,8 +919,13 @@ export function recommendProductFromQuiz(answers: QuizAnswers): {
         : quantity === 'medium'
           ? 'vanilla-2l'
           : 'vanilla-500ml';
+    const product = PRODUCTS.find((p) => p.id === id)!;
     return {
-      product: PRODUCTS.find((p) => p.id === id)!,
+      product,
+      recommendedQty: 1,
+      totalLitresLabel: product.size,
+      totalPriceKes: product.priceKes,
+      packSummary: `1 × ${product.size} Bottle`,
       reason:
         quantity === 'family'
           ? 'Our 3L Relish Vanilla is our top-value yoghurt size for the whole table, at just KES 157 per litre.'
@@ -847,18 +935,30 @@ export function recommendProductFromQuiz(answers: QuizAnswers): {
 
   // Fruity mood
   if (quantity === 'single') {
+    const product = PRODUCTS.find((p) => p.id === 'passion-500ml')!;
     return {
-      product: PRODUCTS.find((p) => p.id === 'passion-500ml')!,
+      product,
+      recommendedQty: 1,
+      totalLitresLabel: '500ml',
+      totalPriceKes: product.priceKes,
+      packSummary: '1 × 500ml Bottle',
       reason:
         'Bright Kenyan passion fruit meets thick, creamy Relish yoghurt in a refreshing 500ml cup.',
     };
   }
 
   const strawberryId = quantity === 'family' ? 'strawberry-2l' : 'strawberry-1l';
+  const product = PRODUCTS.find((p) => p.id === strawberryId)!;
+  const recommendedQty = quantity === 'family' ? 2 : 1;
   return {
-    product: PRODUCTS.find((p) => p.id === strawberryId)!,
+    product,
+    recommendedQty,
+    totalLitresLabel: quantity === 'family' ? '4L Family Pair' : '1L',
+    totalPriceKes: product.priceKes * recommendedQty,
+    packSummary:
+      quantity === 'family' ? '2 × 2L Family Bottles (4L)' : '1 × 1L Family Bottle',
     reason:
-      'Relish Strawberry brings real berry sweetness in a generous bottle made for sharing.',
+      'Relish Strawberry brings real berry sweetness in generous chilled family bottles made for sharing.',
   };
 }
 
@@ -938,6 +1038,9 @@ export function buildWhatsAppOrderUrl(
   if (customer?.deliveryWindowId) {
     const windowOpt = getDeliveryWindowById(customer.deliveryWindowId);
     lines.push(`Delivery Window: ${windowOpt.label} (${windowOpt.timeRange})`);
+  }
+  if (customer?.orderFrequency === 'weekly') {
+    lines.push('Schedule: Weekly repeat household delivery');
   }
   if (cleanAddress) {
     lines.push(`Delivery Address: ${cleanAddress}`);

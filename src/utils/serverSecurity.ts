@@ -165,7 +165,7 @@ export function buildSecurityHeaders(options: {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https://*.googleusercontent.com",
-    "media-src 'self' blob:",
+    "media-src 'self' blob: https://*.higgsfield.ai https://*.higgsfield.com https://*.cloudfront.net",
     "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
     connectSrc,
     "object-src 'none'",

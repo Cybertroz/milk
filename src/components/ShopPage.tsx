@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Boxes,
   CheckCircle2,
   ClipboardCheck,
+  Compass,
+  Eye,
   Minus,
   Package,
   Plus,
@@ -40,13 +42,19 @@ import {
   validateBulkQuoteRequest,
 } from '../utils/catalog';
 import { ASSET_IMAGES } from '../content/dairyContent';
+import { auth, saveQuoteToFirestore } from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
 import { SectionPageBreak } from './SectionPageBreak';
 import { TiltProductCard } from './TiltProductCard';
 
+const ShopVirtualTour = lazy(() =>
+  import('./ShopVirtualTour').then((m) => ({ default: m.ShopVirtualTour }))
+);
+
 interface ShopPageProps {
   initialFlavour?: FlavourKey;
+  initialMode?: 'retail' | 'quick-order' | 'wholesale' | 'virtual-tour';
   cartQuantities?: Record<string, number>;
   onAddToCart: (
     product: Product,
@@ -64,6 +72,7 @@ interface ShopPageProps {
 
 export function ShopPage({
   initialFlavour = 'all',
+  initialMode = 'retail',
   cartQuantities = {},
   onAddToCart,
   onUpdateQty,
@@ -74,7 +83,9 @@ export function ShopPage({
   onOpenQuickView,
   onCloseQuickView,
 }: ShopPageProps) {
-  const [shopMode, setShopMode] = useState<'retail' | 'quick-order' | 'wholesale'>('retail');
+  const [shopMode, setShopMode] = useState<
+    'retail' | 'quick-order' | 'wholesale' | 'virtual-tour'
+  >(initialMode);
   const [flavour, setFlavour] = useState<FlavourKey>(initialFlavour);
   const [size, setSize] = useState<'all' | SizeLabel>('all');
   const [search, setSearch] = useState('');
@@ -84,25 +95,36 @@ export function ShopPage({
     setFlavour(initialFlavour);
   }, [initialFlavour]);
 
-  const filteredProducts = filterAndSortProducts(PRODUCTS, {
-    flavour,
-    size,
-    search,
-    sort,
-  });
+  useEffect(() => {
+    setShopMode(initialMode);
+  }, [initialMode]);
 
-  const bestValueIds = getCheapestPerLitreIds(filteredProducts);
+  const filteredProducts = useMemo(
+    () =>
+      filterAndSortProducts(PRODUCTS, {
+        flavour,
+        size,
+        search,
+        sort,
+      }),
+    [flavour, size, search, sort]
+  );
+
+  const bestValueIds = useMemo(
+    () => getCheapestPerLitreIds(filteredProducts),
+    [filteredProducts]
+  );
 
   return (
     <div className="animate-page-in bg-white">
       {/* Page Header Band */}
-      <section className="bg-[#eef8fe] py-10 sm:py-14">
-        <div className="site-container flex flex-col min-[861px]:flex-row min-[861px]:items-end justify-between gap-5 sm:gap-6">
+      <section className="bg-[#eef8fe] py-6 sm:py-14">
+        <div className="site-container flex flex-col min-[861px]:flex-row min-[861px]:items-end justify-between gap-4 sm:gap-6">
           <div>
             <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
               Shop Dairy Products
             </h1>
-            <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
+            <p className="hidden sm:block text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
               Order directly from Limuru Dairy Farmers’ Co-operative Society. Free
               delivery on orders over KES 1,500 across Limuru, Kiambu &amp; Nairobi.
             </p>
@@ -144,10 +166,25 @@ export function ShopPage({
             <button
               type="button"
               role="tab"
+              aria-selected={shopMode === 'virtual-tour'}
+              data-testid="tab-virtual-tour"
+              onClick={() => setShopMode('virtual-tour')}
+              className={`flex-1 sm:flex-initial rounded-lg inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] whitespace-nowrap shrink-0 ${
+                shopMode === 'virtual-tour'
+                  ? 'bg-[#0a74b5] text-white'
+                  : 'text-[#0d2433] hover:bg-[#eef8fe]'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Virtual Tour</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={shopMode === 'wholesale'}
               data-testid="tab-wholesale"
               onClick={() => setShopMode('wholesale')}
-              className={`w-full sm:w-auto rounded-lg inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] ${
+              className={`w-full sm:w-auto rounded-lg inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] whitespace-nowrap shrink-0 ${
                 shopMode === 'wholesale'
                   ? 'bg-[#0a74b5] text-white'
                   : 'text-[#0d2433] hover:bg-[#eef8fe]'
@@ -183,16 +220,33 @@ export function ShopPage({
             onOpenCart={onOpenCart}
             onBackToRetail={() => setShopMode('retail')}
           />
+        ) : shopMode === 'virtual-tour' ? (
+          <Suspense
+            fallback={
+              <section className="py-16 bg-white">
+                <div className="site-container">
+                  <div className="h-[420px] rounded-2xl bg-[#eef8fe] border border-[#c3e8fb] animate-pulse" />
+                </div>
+              </section>
+            }
+          >
+            <ShopVirtualTour
+              onAddToCart={onAddToCart}
+              onOpenQuickView={onOpenQuickView}
+              recentlyAddedIds={recentlyAddedIds}
+              onBackToRetail={() => setShopMode('retail')}
+            />
+          </Suspense>
         ) : (
           <>
           {/* Filters & Controls */}
-          <section className="py-7 border-b border-[#0a74b5]/10 bg-white">
-            <div className="site-container space-y-5">
+          <section className="py-4 sm:py-7 border-b border-[#0a74b5]/10 bg-white">
+            <div className="site-container space-y-3 sm:space-y-5">
               {/* Flavour Tabs */}
               <div
                 role="tablist"
                 aria-label="Filter shop by flavour"
-                className="flex flex-wrap gap-1.5"
+                className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap gap-1.5"
               >
                 {FLAVOUR_TABS.map((tab) => {
                   const active = flavour === tab.key;
@@ -203,7 +257,7 @@ export function ShopPage({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setFlavour(tab.key)}
-                      className={`rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap ${
+                      className={`shrink-0 rounded-xl px-3.5 sm:px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap ${
                         active
                           ? 'bg-[#0d2433] text-white shadow-xs'
                           : 'bg-[#eef8fe]/70 text-[#0d2433]/80 hover:bg-[#dff1fb] hover:text-[#0d2433]'
@@ -216,13 +270,13 @@ export function ShopPage({
               </div>
 
               {/* Size Filters + Search + Sort */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
                 <div
-                  className="flex flex-wrap items-center gap-1.5"
+                  className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap items-center gap-1.5"
                   role="group"
                   aria-label="Filter by pack size"
                 >
-                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0d2433]/55 mr-2">
+                  <span className="shrink-0 text-[11px] font-bold uppercase tracking-[0.16em] text-[#0d2433]/55 mr-2">
                     Size
                   </span>
                   {SIZE_FILTERS.map((sz) => {
@@ -233,7 +287,7 @@ export function ShopPage({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSize(sz)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                        className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
                           active
                             ? 'bg-[#27a8ec] text-white'
                             : 'bg-[#eef8fe] text-[#0d2433]/80 hover:bg-[#dff1fb]'
@@ -287,7 +341,7 @@ export function ShopPage({
           </section>
 
           {/* Product Grid */}
-          <section className="py-10 sm:py-14 lg:py-16">
+          <section className="py-6 sm:py-14 lg:py-16">
             <div className="site-container">
               {filteredProducts.length === 0 ? (
                 <div className="bg-[#eef8fe] p-8 sm:p-14 text-center">
@@ -354,12 +408,12 @@ export function ShopPage({
                             />
                           </button>
 
-                          {/* Slide-up Add to Cart button on desktop hover / focus-within */}
-                          <div className="hidden lg:block absolute inset-x-0 bottom-0 z-20 p-3 translate-y-full group-hover:translate-y-0 group-focus-within:translate-y-0 transition-transform duration-200 bg-white/95 backdrop-blur-md border-t border-[#c3e8fb]">
+                          {/* Slide-up Add to Cart & Quick view bar on desktop */}
+                          <div className="hidden lg:flex items-center gap-2 absolute inset-x-0 bottom-0 z-20 p-3 translate-y-full group-hover:translate-y-0 group-focus-within:translate-y-0 transition-transform duration-200 bg-white/95 backdrop-blur-md border-t border-[#c3e8fb]">
                             <button
                               type="button"
                               onClick={(e) => onAddToCart(product, e.currentTarget)}
-                              className={`btn-shine w-full rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-2.5 px-3 transition-colors cursor-pointer ${
+                              className={`btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-2.5 px-3 transition-colors cursor-pointer ${
                                 isJustAdded
                                   ? 'bg-[#0d2433]'
                                   : 'bg-[#0a74b5] hover:bg-[#0d2433]'
@@ -374,13 +428,21 @@ export function ShopPage({
                                 </>
                               )}
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenQuickView(product)}
+                              className="rounded-xl inline-flex items-center justify-center gap-1 bg-[#eef8fe] hover:bg-[#dff1fb] text-[#0d2433] border border-[#c3e8fb] text-xs font-bold py-2.5 px-3 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
+                              <span>Quick view</span>
+                            </button>
                           </div>
                         </div>
 
                         {/* Details */}
                         <div className="p-4 flex-1 flex flex-col justify-between border-t border-[#dff1fb]">
                           <div>
-                            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                            <div className="text-xs font-bold uppercase tracking-[0.12em] text-[#0a74b5]">
                               {product.brand} · {product.size}
                             </div>
                             <h2 className="text-base font-bold text-[#0d2433] mt-1">
@@ -392,13 +454,16 @@ export function ShopPage({
                                 {product.name}
                               </button>
                             </h2>
+                            <p className="text-sm text-[#1b394d] mt-1 line-clamp-2 leading-snug">
+                              {product.description}
+                            </p>
                           </div>
 
                           <div className="mt-3 pt-3 border-t border-[#0a74b5]/10 flex items-baseline justify-between gap-2">
                             <span className="text-lg font-extrabold text-[#0d2433] tabular-nums">
                               KES {product.priceKes}
                             </span>
-                            <span className="text-xs font-medium text-[#0d2433]/55 tabular-nums">
+                            <span className="text-xs font-semibold text-[#1b394d] tabular-nums">
                               KES {pricePerLitre}/L
                             </span>
                           </div>
@@ -407,8 +472,8 @@ export function ShopPage({
                             const trayCount = getTrayPieceCount(product.size);
                             if (trayCount === null) return null;
                             return (
-                              <div className="mt-2.5 pt-2 border-t border-[#f0f7fc] flex items-center justify-between gap-1 text-[11px]">
-                                <span className="text-[#0a74b5] font-semibold text-[10.5px]">
+                              <div className="mt-2.5 pt-2 border-t border-[#f0f7fc] flex items-center justify-between gap-1 text-xs">
+                                <span className="text-[#0a74b5] font-semibold">
                                   Tray: {trayCount} pcs (KES {trayCount * product.priceKes})
                                 </span>
                                 <button
@@ -416,7 +481,7 @@ export function ShopPage({
                                   data-testid={`retail-add-tray-${product.id}`}
                                   onClick={(e) => onAddToCart(product, e.currentTarget, trayCount)}
                                   title={`Add 1 tray of ${trayCount} pieces to cart`}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white text-[#0a74b5] font-extrabold uppercase tracking-wider text-[10px] px-2 py-1 border border-[#c3e8fb] cursor-pointer transition-colors"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white text-[#0a74b5] font-extrabold uppercase tracking-wider text-[11px] px-2.5 py-1 border border-[#c3e8fb] cursor-pointer transition-colors"
                                 >
                                   <Boxes className="w-3 h-3" />
                                   <span>+1 Tray</span>
@@ -425,23 +490,33 @@ export function ShopPage({
                             );
                           })()}
 
-                          {/* Visible touch/mobile/tablet Add button */}
-                          <button
-                            type="button"
-                            onClick={(e) => onAddToCart(product, e.currentTarget)}
-                            className={`btn-shine mt-3 lg:hidden w-full rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-3 px-3 min-h-[44px] cursor-pointer ${
-                              isJustAdded ? 'bg-[#0d2433]' : 'bg-[#0a74b5]'
-                            }`}
-                          >
-                            {isJustAdded ? (
-                              <span>Added ✓</span>
-                            ) : (
-                              <>
-                                <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Add to cart</span>
-                              </>
-                            )}
-                          </button>
+                          {/* Visible touch/mobile/tablet Add & Quick view buttons */}
+                          <div className="mt-3 lg:hidden flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => onAddToCart(product, e.currentTarget)}
+                              className={`btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-3 px-3 min-h-[44px] cursor-pointer ${
+                                isJustAdded ? 'bg-[#0d2433]' : 'bg-[#0a74b5]'
+                              }`}
+                            >
+                              {isJustAdded ? (
+                                <span>Added ✓</span>
+                              ) : (
+                                <>
+                                  <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Add to cart</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenQuickView(product)}
+                              className="rounded-xl inline-flex items-center justify-center gap-1 bg-[#eef8fe] text-[#0d2433] border border-[#c3e8fb] text-xs font-bold px-3 min-h-[44px] cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
+                              <span>Quick view</span>
+                            </button>
+                          </div>
                         </div>
                       </TiltProductCard>
                     );
@@ -462,7 +537,7 @@ export function ShopPage({
           <section
             id="our-dairy-products"
             data-testid="shop-our-dairy-products"
-            className="bg-white py-12 sm:py-16"
+            className="cv-section bg-white py-12 sm:py-16"
           >
             <div className="site-container">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -474,9 +549,9 @@ export function ShopPage({
                     Our dairy products
                   </h2>
                 </div>
-                <p className="text-xs sm:text-sm text-[#0d2433]/75 max-w-md">
+                <p className="text-base text-[#1b394d] max-w-md">
                   Processed daily in Limuru from highland milk—available in retail
-                  chilled tubs, aseptic 90-day cartons, and bulk institutional crates.
+                  chilled tubs, 90-day long life cartons, and bulk institutional crates.
                 </p>
               </div>
 
@@ -494,7 +569,7 @@ export function ShopPage({
                       <h3 className="text-lg font-bold text-[#0d2433]">
                         Bulk Pasteurized Milk
                       </h3>
-                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
+                      <p className="text-base text-[#1b394d] mt-2.5 leading-relaxed">
                         Freshly pasteurized whole milk supplied in bulk hygienic
                         dispensers and cans for schools, hotels, bakeries, and
                         institutional kitchens.
@@ -517,8 +592,8 @@ export function ShopPage({
                 <article className="rounded-2xl bg-[#eef8fe]/55 border border-[#c3e8fb] flex flex-col overflow-hidden shadow-[0_12px_32px_-24px_rgba(13,36,51,0.16)]">
                   <div className="relative h-60 bg-[#dff1fb] overflow-hidden border-b border-[#c3e8fb]">
                     <ResilientImage
-                      src={ASSET_IMAGES.eslArt}
-                      alt="Limuru Fresh 90-Day Long Life ESL Milk cartons and 500ml pouch"
+                      src={ASSET_IMAGES.milkCartons}
+                      alt="Limuru Fresh 90-Day Long Life Whole Milk cartons at Maziwa House"
                       loading="lazy"
                       className="w-full h-full object-cover"
                     />
@@ -534,12 +609,12 @@ export function ShopPage({
                   <div className="p-7 flex-1 bg-white flex flex-col justify-between gap-5">
                     <div>
                       <h3 className="text-lg font-bold text-[#0d2433]">
-                        ESL / UHT Packaged Milk
+                        90-Day Long Life Whole Milk
                       </h3>
-                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
-                        Limuru Fresh 90-day Long Life Milk packaged under aseptic
-                        conditions to lock in creamy farm nutrition without
-                        refrigeration prior to opening.
+                      <p className="text-base text-[#1b394d] mt-2.5 leading-relaxed">
+                        Pure Limuru whole milk gently heat-sealed in protective
+                        cartons so it stays fresh unopened for 90 days in your
+                        pantry without preservatives.
                       </p>
                     </div>
                     <button
@@ -570,7 +645,7 @@ export function ShopPage({
                       <h3 className="text-lg font-bold text-[#0d2433]">
                         Relish Yoghurt Range
                       </h3>
-                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
+                      <p className="text-base text-[#1b394d] mt-2.5 leading-relaxed">
                         Cultured probiotic yoghurt in Strawberry, Vanilla, Lemon
                         Biscuit, and Passion—available in 100ml cups up to 5-litre
                         family packs.
@@ -698,6 +773,9 @@ function WholesaleBulkEstimator({
         return;
       }
       setQuoteReceipt(data.quote);
+      if (auth.currentUser?.emailVerified) {
+        void saveQuoteToFirestore(data.quote).catch(() => {});
+      }
     } catch {
       setSubmitError('Network error while saving quote request.');
     } finally {

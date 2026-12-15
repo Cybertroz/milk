@@ -22,7 +22,13 @@ import type {
   OrderReceipt,
   PageRoute,
 } from '../types/dairy';
-import { auth, signInWithGoogleDrivePopup, BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  signInWithGoogleDrivePopup,
+  subscribeAllOrdersForAdminFromFirestore,
+  updateOrderDispatchStatusInFirestore,
+} from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 
 interface AdminDispatchPageProps {
@@ -31,18 +37,13 @@ interface AdminDispatchPageProps {
 }
 
 export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPageProps) {
-  const [adminToken, setAdminToken] = useState<string | null>(() => {
-    if (typeof window !== 'undefined') {
-      return window.localStorage.getItem('limuru_admin_token') ?? null;
-    }
-    return null;
-  });
+  const [adminToken, setAdminToken] = useState<string | null>(null);
   const [passcode, setPasscode] = useState('');
-  const [newPasscode, setNewPasscode] = useState('');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [firestoreOrders, setFirestoreOrders] = useState<OrderReceipt[]>([]);
 
   const [overview, setOverview] = useState<{
     orders: OrderReceipt[];
@@ -67,7 +68,6 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
       if (!res.ok) {
         if (res.status === 403) {
           setAdminToken(null);
-          window.localStorage.removeItem('limuru_admin_token');
         }
         return;
       }
@@ -92,6 +92,32 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
       void fetchOverview(adminToken);
     }
   }, [adminToken, fetchOverview]);
+
+  useEffect(() => {
+    if (!isSoloAdminEmail || !auth.currentUser?.emailVerified) return;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = subscribeAllOrdersForAdminFromFirestore((orders) => {
+        setFirestoreOrders(orders);
+      });
+    } catch {
+      // Non-fatal if Firestore admin rules are not yet initialized
+    }
+    return () => {
+      unsubscribe?.();
+    };
+  }, [isSoloAdminEmail, authUser?.email]);
+
+  const mergedOrders = React.useMemo(() => {
+    const byOrderNum = new Map<string, OrderReceipt>();
+    for (const ord of firestoreOrders) {
+      byOrderNum.set(ord.orderNumber, ord);
+    }
+    for (const ord of overview?.orders ?? []) {
+      byOrderNum.set(ord.orderNumber, ord);
+    }
+    return Array.from(byOrderNum.values());
+  }, [overview?.orders, firestoreOrders]);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,7 +145,7 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
         return;
       }
       setAdminToken(data.adminToken);
-      window.localStorage.setItem('limuru_admin_token', data.adminToken);
+      setPasscode('');
       setNeedsSetup(false);
       setSuccessMsg('Successfully signed in as Solo Admin.');
       void fetchOverview(data.adminToken);
@@ -194,20 +220,37 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
       }
 
       const envConfigContent = [
-        `# Limuru Dairy Co-operative Society - Environment Secrets Config`,
-        `# Solo Admin Email: nduurapeter@gmail.com`,
+        `# Limuru Dairy Co-operative Society - Server Secrets Template`,
+        `# Solo Admin Email: ${BOOTSTRAPPED_ADMIN_EMAIL}`,
+        `# Set these ONLY in your server deployment environment variables (never in client code).`,
         ``,
+        `# Admin Access`,
+        `ADMIN_PASSCODE=__SET_IN_SERVER_ENV__`,
+        `ADMIN_EMAILS=${BOOTSTRAPPED_ADMIN_EMAIL}`,
+        ``,
+        `# Safaricom Daraja M-Pesa (Production / Sandbox)`,
+        `MPESA_ENV=production`,
+        `MPESA_CONSUMER_KEY=__SET_IN_SERVER_ENV__`,
+        `MPESA_CONSUMER_SECRET=__SET_IN_SERVER_ENV__`,
+        `MPESA_SHORTCODE=__SET_IN_SERVER_ENV__`,
+        `MPESA_PASSKEY=__SET_IN_SERVER_ENV__`,
+        `MPESA_TRANSACTION_TYPE=CustomerPayBillOnline`,
+        `MPESA_CALLBACK_SECRET=__SET_IN_SERVER_ENV__`,
+        ``,
+        `# SMTP Email OTP & Order Receipts`,
         `SMTP_HOST=smtp.gmail.com`,
         `SMTP_PORT=465`,
         `SMTP_SECURE=true`,
-        `SMTP_USER=limurudairy@gmail.com`,
-        `SMTP_PASS=your_gmail_app_password`,
-        `SMTP_FROM=Limuru Dairy Co-op <limurudairy@gmail.com>`,
-        `ADMIN_PASSCODE=LimuruAdmin2026Secure!`,
-        `ADMIN_EMAILS=nduurapeter@gmail.com`,
+        `SMTP_USER=__SET_IN_SERVER_ENV__`,
+        `SMTP_PASS=__SET_IN_SERVER_ENV__`,
+        `SMTP_FROM=Limuru Dairy Co-op <dispatch@limurudairy.co.ke>`,
+        ``,
+        `# Higgsfield AI Motion Engine`,
+        `HIGGSFIELD_API_KEY=__SET_IN_SERVER_ENV__`,
+        `HIGGSFIELD_API_SECRET=__SET_IN_SERVER_ENV__`,
       ].join('\n');
 
-      const fileName = 'Limuru_Dairy_Environment_Secrets.txt';
+      const fileName = 'Limuru_Dairy_Secrets_Template.env';
       const metadata = {
         name: fileName,
         mimeType: 'text/plain',
@@ -229,9 +272,9 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
       }
 
       const fileData = await res.json();
-      setDriveMessage(`Successfully created pre-filled secrets file "${fileName}" in your Google Drive (ID: ${fileData.id})!`);
+      setDriveMessage(`Created server secrets checklist "${fileName}" in Google Drive (ID: ${fileData.id}). Fill live values directly in deployment Secrets.`);
     } catch (err) {
-      setDriveMessage(err instanceof Error ? err.message : 'Creating secrets file in Google Drive failed.');
+      setDriveMessage(err instanceof Error ? err.message : 'Creating secrets template in Google Drive failed.');
     } finally {
       setDriveUploading(false);
     }
@@ -249,6 +292,9 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
         body: JSON.stringify({ status }),
       });
       if (res.ok) {
+        if (auth.currentUser?.emailVerified && status) {
+          void updateOrderDispatchStatusInFirestore(orderNumber, status).catch(() => {});
+        }
         void fetchOverview(adminToken);
       }
     } catch {
@@ -275,6 +321,19 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {adminToken && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminToken(null);
+                  setOverview(null);
+                  setSuccessMsg('');
+                }}
+                className="px-4 py-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Lock Admin
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('home')}
@@ -379,7 +438,7 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
                     className="btn-shine inline-flex items-center gap-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider px-4 py-3 cursor-pointer disabled:opacity-60"
                   >
                     <KeyRound className="w-4 h-4 text-[#8fd5f7]" />
-                    <span>Create Pre-Filled Secrets File in Drive</span>
+                    <span>Export Server Env Checklist to Drive</span>
                   </button>
 
                   <button
@@ -394,6 +453,20 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
                 </div>
               </div>
 
+              <div className="bg-[#eef8fe]/70 border border-[#c3e8fb] p-3.5 rounded-xl text-xs text-[#0d2433]/80 leading-relaxed">
+                <strong>Deployment Security Notice:</strong> Set live <code className="font-mono text-[11px]">MPESA_*</code>,{' '}
+                <code className="font-mono text-[11px]">SMTP_*</code>, <code className="font-mono text-[11px]">HIGGSFIELD_API_KEY</code>,{' '}
+                <code className="font-mono text-[11px]">HIGGSFIELD_API_SECRET</code>, and{' '}
+                <code className="font-mono text-[11px]">ADMIN_PASSCODE</code> only inside your server host&apos;s Environment Secrets. Passcodes are never embedded in browser JS bundles.
+              </div>
+
+              {successMsg && (
+                <div className="bg-[#f0fdf4] border border-[#bbf7d0] p-3 text-xs font-semibold text-[#15803d] flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
               {driveMessage && (
                 <div className="bg-[#eef8fe] border border-[#8fd5f7] p-3.5 text-xs font-semibold text-[#0d2433] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-[#0a74b5] shrink-0" />
@@ -407,7 +480,7 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="bg-white border border-[#c3e8fb] p-5 rounded-2xl shadow-sm">
                   <div className="text-2xl font-black text-[#0a74b5] tabular-nums">
-                    {overview.orders.length}
+                    {mergedOrders.length}
                   </div>
                   <div className="text-xs font-bold text-[#0d2433] mt-1">Orders Logged</div>
                 </div>
@@ -433,17 +506,17 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
             )}
 
             {/* Orders Management Table */}
-            {overview && (
+            {(overview || mergedOrders.length > 0) && (
               <div className="bg-white border border-[#c3e8fb] rounded-2xl shadow-sm overflow-hidden space-y-4 p-6">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Truck className="w-5 h-5 text-[#0a74b5]" />
                     <h3 className="text-base font-bold text-[#0d2433]">Live Order Dispatches</h3>
                   </div>
-                  <span className="text-xs text-[#0d2433]/60 font-semibold">{overview.orders.length} orders</span>
+                  <span className="text-xs text-[#0d2433]/60 font-semibold">{mergedOrders.length} orders</span>
                 </div>
 
-                {overview.orders.length === 0 ? (
+                {mergedOrders.length === 0 ? (
                   <p className="text-xs text-[#0d2433]/65 py-6 text-center">No orders placed yet.</p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -460,7 +533,7 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#eef8fe]">
-                        {overview.orders.map((ord) => (
+                        {mergedOrders.map((ord) => (
                           <tr key={ord.orderNumber} className="hover:bg-[#f7fbff]">
                             <td className="p-3 font-mono font-bold text-[#0a74b5]">#{ord.orderNumber}</td>
                             <td className="p-3 font-semibold text-[#0d2433]">{ord.customerName}</td>

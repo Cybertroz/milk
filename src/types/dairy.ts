@@ -49,6 +49,7 @@ export interface DeliveryWindowOption {
   id: DeliveryWindowId;
   label: string;
   timeRange: string;
+  cutoffTime: string;
   description: string;
   etaBadge: string;
 }
@@ -102,6 +103,18 @@ export interface CartItem {
   quantity: number;
 }
 
+export interface DairyBundle {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  contentsSummary: string;
+  items: CartItem[];
+  totalKes: number;
+  frequencyLabel?: string;
+  image: string;
+}
+
 export interface AuthUser {
   email: string;
   displayName: string;
@@ -119,6 +132,7 @@ export interface CheckoutFormData {
   paymentMethod: 'mpesa' | 'cash';
   deliveryZoneId?: DeliveryZoneId;
   deliveryWindowId?: DeliveryWindowId;
+  orderFrequency?: 'one-time' | 'weekly';
 }
 
 export interface OrderReceipt {

@@ -1,48 +1,364 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  motion,
+  useMotionTemplate,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+  type Variants,
+} from 'framer-motion';
 import {
   ArrowRight,
   Check,
   Clock,
+  Eye,
+  Film,
   MapPin,
+  MessageCircle,
   PhoneCall,
-  RotateCw,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Truck,
 } from 'lucide-react';
 import {
   FARM_TO_CUP_STEPS,
-  MANAGERS_MESSAGE,
-  RECIPE_CARDS,
-  WHY_CHOOSE_US_ITEMS,
 } from '../content/dairyContent';
 import type {
+  CartItem,
   DeliveryWindowId,
   DeliveryZoneId,
   FlavourKey,
   PageRoute,
   Product,
-  QuizAnswers,
 } from '../types/dairy';
 import {
   DELIVERY_WINDOWS,
   DELIVERY_ZONES,
+  HOME_BUNDLES,
   PRODUCTS,
+  SHOWCASE_PRODUCTS,
+  buildWhatsAppOrderUrl,
   getDeliveryWindowById,
   getDeliveryZoneById,
-  recommendProductFromQuiz,
+  getSiblingSizesForProduct,
 } from '../utils/catalog';
-import { ProductStudioVisual, ResilientImage } from './BrandMark';
+import { resolveAssetUrl } from '../utils/wpConfig';
+import {
+  CooperativeTrustMarksStrip,
+  ProductStudioVisual,
+  ResilientImage,
+} from './BrandMark';
 import { HeroShowcase } from './HeroShowcase';
-import { InsidePlantSection } from './InsidePlantSection';
 import { SectionPageBreak } from './SectionPageBreak';
+import { auth, saveNewsletterToFirestore } from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
+
+const SIGNATURE_GRID_VARIANTS: Variants = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.11,
+      delayChildren: 0.06,
+    },
+  },
+};
+
+const SIGNATURE_CARD_VARIANTS: Variants = {
+  hidden: {
+    opacity: 0,
+    y: 36,
+    scale: 0.97,
+  },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: {
+      duration: 0.58,
+      ease: [0.16, 1, 0.3, 1],
+    },
+  },
+};
+
+function SignatureTiltProductCard({
+  product,
+  idx,
+  recentlyAddedIds,
+  prefersReducedMotion,
+  onAddToCart,
+  onQuickView,
+}: {
+  product: Product;
+  idx: number;
+  recentlyAddedIds: Record<string, boolean>;
+  prefersReducedMotion: boolean;
+  onAddToCart: (
+    product: Product,
+    sourceEl?: HTMLElement | null,
+    quantity?: number
+  ) => void;
+  onQuickView: (product: Product) => void;
+}) {
+  const siblings = useMemo(() => getSiblingSizesForProduct(product), [product]);
+  const [selectedSku, setSelectedSku] = useState<Product>(product);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const pointerX = useMotionValue(0);
+  const pointerY = useMotionValue(0);
+
+  useEffect(() => {
+    setSelectedSku(product);
+  }, [product]);
+
+  const springConfig = { stiffness: 260, damping: 22, mass: 0.5 };
+  const smoothX = useSpring(pointerX, springConfig);
+  const smoothY = useSpring(pointerY, springConfig);
+
+  const rotateX = useTransform(smoothY, [-0.5, 0.5], [6, -6]);
+  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-7, 7]);
+  const glareX = useTransform(smoothX, [-0.5, 0.5], [15, 85]);
+  const glareY = useTransform(smoothY, [-0.5, 0.5], [15, 85]);
+  const glareBackground = useMotionTemplate`radial-gradient(240px circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0) 70%)`;
+  const [isHovered, setIsHovered] = useState(false);
+
+  const isAdded = Boolean(recentlyAddedIds[selectedSku.id]);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    if (prefersReducedMotion || !cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    pointerX.set((e.clientX - rect.left) / rect.width - 0.5);
+    pointerY.set((e.clientY - rect.top) / rect.height - 0.5);
+  };
+
+  return (
+    <motion.article
+      ref={cardRef}
+      variants={SIGNATURE_CARD_VARIANTS}
+      whileHover={
+        prefersReducedMotion
+          ? undefined
+          : { y: -6, scale: 1.01, transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] } }
+      }
+      onMouseMove={handleMouseMove}
+      onMouseEnter={() => {
+        if (!prefersReducedMotion) setIsHovered(true);
+      }}
+      onMouseLeave={() => {
+        setIsHovered(false);
+        pointerX.set(0);
+        pointerY.set(0);
+      }}
+      style={
+        prefersReducedMotion
+          ? undefined
+          : {
+              rotateX,
+              rotateY,
+              transformPerspective: 1100,
+              transformStyle: 'preserve-3d',
+            }
+      }
+      data-testid={`signature-card-${product.id}`}
+      className="group relative z-0 hover:z-20 rounded-2xl border border-[#c3e8fb] hover:border-[#27a8ec] overflow-hidden bg-[#eef8fe] flex flex-col justify-between shadow-[0_14px_34px_-22px_rgba(13,36,51,0.18)] hover:shadow-[0_24px_48px_-20px_rgba(10,116,181,0.26)] transition-[border-color,box-shadow] duration-300 will-change-transform"
+    >
+      {!prefersReducedMotion && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-300"
+          style={{
+            opacity: isHovered ? 0.5 : 0,
+            background: glareBackground,
+            mixBlendMode: 'soft-light',
+          }}
+        />
+      )}
+
+      {/* Top Spec Header */}
+      <div className="relative z-10 px-4 pt-3.5 flex items-center justify-between gap-2">
+        <span className="font-mono text-xs font-extrabold text-[#0a74b5] tabular-nums">
+          {String(idx + 1).padStart(2, '0')}
+        </span>
+        <span className="text-xs font-bold text-[#1b394d]">
+          {selectedSku.size}
+        </span>
+      </div>
+
+      {/* Product Pack Visual */}
+      <div
+        onClick={() => onQuickView(selectedSku)}
+        style={prefersReducedMotion ? undefined : { transform: 'translateZ(16px)' }}
+        className="relative flex items-center justify-center px-3 py-2 cursor-pointer"
+      >
+        <div className="w-full h-44 sm:h-48 transition-transform duration-500 ease-out group-hover:scale-[1.06]">
+          <ProductStudioVisual
+            src={selectedSku.image}
+            alt={`${selectedSku.name} ${selectedSku.size}`}
+            glowColor={selectedSku.glowColor}
+            loading="lazy"
+            className="w-full h-full rounded-xl"
+          />
+        </div>
+      </div>
+
+      {/* Lower Details & Inline Pack Switcher */}
+      <div
+        style={prefersReducedMotion ? undefined : { transform: 'translateZ(10px)' }}
+        className="relative z-10 bg-[#0d2433] text-white p-4 flex-1 flex flex-col justify-between gap-3"
+      >
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#8fd5f7]">
+              {selectedSku.brand}
+            </span>
+            <span className="text-base font-extrabold text-[#8fd5f7] tabular-nums shrink-0">
+              KES {selectedSku.priceKes}
+            </span>
+          </div>
+
+          <h3 className="text-base font-bold text-white leading-snug">
+            {selectedSku.flavourLabel}
+          </h3>
+
+          <p className="text-xs text-white/90 leading-relaxed line-clamp-2">
+            {selectedSku.description}
+          </p>
+        </div>
+
+        {/* Inline Pack Size Options */}
+        {siblings.length > 1 && (
+          <div
+            className="flex flex-wrap gap-1"
+            role="group"
+            aria-label={`Select pack size for ${selectedSku.flavourLabel}`}
+          >
+            {siblings.map((sib) => {
+              const active = sib.id === selectedSku.id;
+              return (
+                <button
+                  key={sib.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedSku(sib)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-bold tabular-nums transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
+                    active
+                      ? 'bg-[#27a8ec] text-[#0d2433]'
+                      : 'bg-white/12 text-white hover:bg-white/25'
+                  }`}
+                >
+                  {sib.size}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={(e) => onAddToCart(selectedSku, e.currentTarget, 1)}
+            className={`flex-1 rounded-lg py-2.5 px-3 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors min-h-[40px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+              isAdded
+                ? 'bg-[#16a34a] text-white'
+                : 'bg-[#27a8ec] hover:bg-white text-[#0d2433]'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{isAdded ? 'Added ✓' : 'Add'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onQuickView(selectedSku)}
+            className="rounded-lg bg-white/15 hover:bg-white hover:text-[#0d2433] text-white inline-flex items-center justify-center gap-1 px-2.5 py-2.5 text-xs font-bold cursor-pointer transition-colors shrink-0 min-h-[40px] whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
+          >
+            <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Quick view</span>
+          </button>
+        </div>
+      </div>
+    </motion.article>
+  );
+}
+
+function AnimatedMetricCounter({
+  target,
+  suffix = '',
+  prefix = '',
+}: {
+  target: number;
+  suffix?: string;
+  prefix?: string;
+}) {
+  const [displayValue, setDisplayValue] = useState(target);
+  const elRef = useRef<HTMLSpanElement | null>(null);
+  const hasAnimatedRef = useRef(false);
+
+  useEffect(() => {
+    const node = elRef.current;
+    if (!node || typeof window === 'undefined') return;
+    if (
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      setDisplayValue(target);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting || hasAnimatedRef.current) return;
+        hasAnimatedRef.current = true;
+        observer.disconnect();
+        const duration = 900;
+        const start = performance.now();
+        const step = (now: number) => {
+          const t = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          setDisplayValue(Math.round(target * eased));
+          if (t < 1) {
+            window.requestAnimationFrame(step);
+          } else {
+            setDisplayValue(target);
+          }
+        };
+        window.requestAnimationFrame(step);
+      },
+      { threshold: 0.2 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [target]);
+
+  return (
+    <span ref={elRef} className="tabular-nums">
+      {prefix}
+      {displayValue.toLocaleString()}
+      {suffix}
+    </span>
+  );
+}
 
 interface HomePageProps {
   isActivePage?: boolean;
   onNavigate?: (page: PageRoute, sectionId?: string) => void;
   onNavigateShop: (flavour?: FlavourKey) => void;
-  onAddToCart: (product: Product, sourceEl?: HTMLElement | null) => void;
+  onNavigateWholesale?: () => void;
+  onAddToCart: (
+    product: Product,
+    sourceEl?: HTMLElement | null,
+    quantity?: number
+  ) => void;
+  onAddBundle?: (
+    items: CartItem[],
+    bundleLabel: string,
+    sourceEl?: HTMLElement | null
+  ) => void;
+  onSelectCorridorAndOrder?: (
+    zoneId: DeliveryZoneId,
+    windowId: DeliveryWindowId
+  ) => void;
   onQuickView: (product: Product) => void;
   recentlyAddedIds?: Record<string, boolean>;
 }
@@ -51,17 +367,18 @@ export function HomePage({
   isActivePage = true,
   onNavigate,
   onNavigateShop,
+  onNavigateWholesale,
   onAddToCart,
+  onAddBundle,
+  onSelectCorridorAndOrder,
   onQuickView,
   recentlyAddedIds = {},
 }: HomePageProps) {
+  const prefersReducedMotion = useReducedMotion();
   const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [showPlantVideo, setShowPlantVideo] = useState(false);
   const stepRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const [flippedCards, setFlippedCards] = useState<Record<string, boolean>>({});
-  const [quizAnswers, setQuizAnswers] = useState<QuizAnswers>({
-    mood: 'fruity',
-    quantity: 'single',
-  });
+  const [bundleAddedId, setBundleAddedId] = useState<string | null>(null);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterError, setNewsletterError] = useState('');
   const [newsletterSuccess, setNewsletterSuccess] = useState('');
@@ -96,11 +413,46 @@ export function HomePage({
     return () => observer.disconnect();
   }, []);
 
-  const toggleFlip = (id: string) => {
-    setFlippedCards((prev) => ({ ...prev, [id]: !prev[id] }));
+  const handleSelectAudience = (target: 'shop' | 'farmers' | 'wholesale') => {
+    if (target === 'farmers') {
+      onNavigate?.('farmer-services');
+      return;
+    }
+    if (target === 'wholesale') {
+      if (onNavigateWholesale) {
+        onNavigateWholesale();
+      } else {
+        onNavigateShop('all');
+      }
+      return;
+    }
+    const shopSection = document.getElementById('home-shop-section');
+    if (shopSection) {
+      shopSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      onNavigateShop('all');
+    }
   };
 
-  const quizRecommendation = recommendProductFromQuiz(quizAnswers);
+  const handleTriggerAddBundle = (
+    bundleId: string,
+    items: CartItem[],
+    title: string,
+    sourceEl: HTMLElement | null
+  ) => {
+    if (onAddBundle) {
+      onAddBundle(items, title, sourceEl);
+    } else {
+      items.forEach((item) => {
+        const prod = PRODUCTS.find((p) => p.id === item.productId);
+        if (prod) onAddToCart(prod, sourceEl, item.quantity);
+      });
+    }
+    setBundleAddedId(bundleId);
+    window.setTimeout(() => {
+      setBundleAddedId((curr) => (curr === bundleId ? null : curr));
+    }, 1800);
+  };
 
   const handleNewsletterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,6 +487,9 @@ export function HomePage({
       setNewsletterSuccess(
         data.message ?? 'Thank you for joining the Limuru Dairy cooperative community.'
       );
+      if (auth.currentUser?.emailVerified) {
+        void saveNewsletterToFirestore(trimmed).catch(() => {});
+      }
       setNewsletterEmail('');
     } catch {
       setNewsletterError('Network error while subscribing. Please try again.');
@@ -144,79 +499,325 @@ export function HomePage({
     }
   };
 
-  const activeStep = FARM_TO_CUP_STEPS[activeStepIndex];
+  const activeStep = FARM_TO_CUP_STEPS[activeStepIndex] ?? FARM_TO_CUP_STEPS[0];
 
   return (
     <div className="animate-page-in">
-      {/* 1. HERO */}
+      {/* 1. HERO (Includes Shop / Farmers / Wholesale Audience Routing) */}
       <HeroShowcase
-        onShopNow={() => onNavigateShop()}
+        isActive={isActivePage}
+        onShopNow={() => handleSelectAudience('shop')}
         onQuickView={onQuickView}
         onOrderProduct={onAddToCart}
+        onSelectAudience={handleSelectAudience}
       />
 
-      {/* 2. ARCHITECTURAL BENEFITS STRIP */}
-      <section data-reveal="up" className="bg-white border-t border-[#0a74b5]/10">
-        <div className="site-container">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px sm:bg-[#0a74b5]/10 lg:gap-0 lg:bg-transparent lg:divide-x divide-[#0a74b5]/10">
-            <div className="group flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-8 lg:px-6 lg:first:pl-0 bg-white hover:bg-[#f7fcff] transition-colors">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#eef8fe] to-[#d4eefc] border border-[#b9e3fa]/70 group-hover:border-[#27a8ec] flex items-center justify-center shrink-0 transition-colors">
-                <Truck className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-[#0d2433]">
-                  Free delivery over KES 1,500
-                </h2>
-                <p className="text-xs text-[#0d2433]/65 mt-1 leading-relaxed">
-                  From KES 150 by corridor across Limuru, Kiambu &amp; Nairobi.
-                </p>
-              </div>
+      {/* Cooperative Impact Glass Bar - Animated */}
+      <motion.div
+        initial={{ opacity: 0, y: 28, scale: 0.95 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1], delay: 0.15 }}
+        className="relative z-30 max-w-3xl mx-auto px-4 -mt-12 mb-6"
+      >
+        <motion.div
+          animate={{ y: [0, -4, 0] }}
+          transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+          className="bg-[#072a44]/90 backdrop-blur-xl border border-white/25 rounded-2xl p-6 sm:p-8 shadow-[0_20px_50px_rgba(5,22,36,0.5)] grid grid-cols-1 sm:grid-cols-2 gap-6 text-white text-center sm:text-left"
+        >
+          <div className="flex items-center gap-4 justify-center sm:justify-start">
+            <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 text-[#bae6fd] font-extrabold text-lg">
+              👥
             </div>
-
-            <div className="group flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-8 lg:px-6 bg-white hover:bg-[#f7fcff] transition-colors">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#eef8fe] to-[#d4eefc] border border-[#b9e3fa]/70 group-hover:border-[#27a8ec] flex items-center justify-center shrink-0 transition-colors">
-                <Clock className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-[#0d2433]">
-                  90-day long life milk
-                </h2>
-                <p className="text-xs text-[#0d2433]/65 mt-1 leading-relaxed">
-                  ESL &amp; UHT sealed freshness without added preservatives.
-                </p>
-              </div>
-            </div>
-
-            <div className="group flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-8 lg:px-6 bg-white hover:bg-[#f7fcff] transition-colors">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#eef8fe] to-[#d4eefc] border border-[#b9e3fa]/70 group-hover:border-[#27a8ec] flex items-center justify-center shrink-0 transition-colors">
-                <Smartphone className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-[#0d2433]">
-                  M-Pesa or cash on delivery
-                </h2>
-                <p className="text-xs text-[#0d2433]/65 mt-1 leading-relaxed">
-                  Fast mobile checkout or settle cleanly at your doorstep.
-                </p>
-              </div>
-            </div>
-
-            <div className="group flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-8 lg:px-6 lg:last:pr-0 bg-white hover:bg-[#f7fcff] transition-colors">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#eef8fe] to-[#d4eefc] border border-[#b9e3fa]/70 group-hover:border-[#27a8ec] flex items-center justify-center shrink-0 transition-colors">
-                <PhoneCall className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-[#0d2433]">
-                  Call 020-2010611
-                </h2>
-                <p className="text-xs text-[#0d2433]/65 mt-1 leading-relaxed">
-                  Direct cooperative desk for wholesale &amp; household orders.
-                </p>
+            <div>
+              <div className="text-xs font-semibold text-[#bae6fd]">Farmer Owners</div>
+              <div className="text-xl sm:text-2xl font-extrabold tabular-nums tracking-tight">
+                <AnimatedMetricCounter target={11850} suffix="+" />
               </div>
             </div>
           </div>
-        </div>
-      </section>
+          <div className="flex items-center gap-4 justify-center sm:justify-start border-t sm:border-t-0 sm:border-l border-white/20 pt-4 sm:pt-0 sm:pl-6">
+            <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 text-[#bae6fd] font-extrabold text-lg">
+              🥛
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-[#bae6fd]">Fresh Shelf Life</div>
+              <div className="text-xl sm:text-2xl font-extrabold tabular-nums tracking-tight">
+                90 Days Pure
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      </motion.div>
+
+      <div className="flex flex-col">
+        {/* 2. TRUST BAR (Reordered below Shop on mobile so products appear first!) */}
+        <section
+          data-reveal="up"
+          aria-label="Co-op delivery and safety promises"
+          className="order-2 min-[861px]:order-1 relative z-20 bg-white overflow-x-clip"
+        >
+          <div className="site-container">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px sm:bg-[#0a74b5]/10 lg:gap-0 lg:bg-transparent lg:divide-x divide-[#0a74b5]/10">
+              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 lg:first:pl-0 bg-white">
+                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <Truck className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#0d2433]">
+                    Free delivery ≥ KES 1,500
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
+                    Bundles and crates ship free across Limuru, Kiambu &amp; Nairobi.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 bg-white">
+                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#0d2433]">
+                    KEBS &amp; Dairy Board Certified
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
+                    90-day long life milk needs no preservatives; yoghurts travel chilled below 4°C.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 bg-white">
+                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <Smartphone className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#0d2433]">
+                    M-Pesa, WhatsApp or Cash
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
+                    Instant M-Pesa phone prompt, WhatsApp basket, or pay on delivery.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 lg:last:pr-0 bg-white">
+                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <PhoneCall className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#0d2433]">
+                    <a
+                      href="tel:0202010611"
+                      className="hover:text-[#0a74b5] underline decoration-[#27a8ec]/50 underline-offset-4"
+                    >
+                      Call 020-2010611
+                    </a>
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
+                    Or{' '}
+                    <a
+                      href="https://wa.me/254713833814"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-[#0a74b5] hover:underline"
+                    >
+                      WhatsApp 0713-833814
+                    </a>{' '}
+                    for household or school orders.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. SHOP SECTION: FIVE SIGNATURES + CURATED BUNDLES & WEEKLY PLAN */}
+        <section
+          id="home-shop-section"
+          data-testid="home-signature-collection"
+          className="order-1 min-[861px]:order-2 relative z-20 bg-white py-9 sm:py-16 overflow-x-clip"
+        >
+          <div className="site-container space-y-10">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                  Shop Direct from Maziwa House
+                </div>
+                <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1 max-w-3xl [text-wrap:balance]">
+                  Fresh Cultured Yoghurt &amp;{' '}
+                  <span className="whitespace-nowrap">90-Day Highland Milk</span>
+                </h2>
+                <p className="text-base text-[#1b394d] mt-3 max-w-2xl">
+                  Sealed in sterile packs for 90-day pantry milk with no preservatives,
+                  or kept chilled below 4°C for live-culture Relish yoghurts. Choose a
+                  pack size below or pick a bundle to unlock free delivery.
+                </p>
+              </div>
+
+              <dl className="grid grid-cols-3 gap-5 sm:gap-8 bg-[#eef8fe] border border-[#c3e8fb] rounded-2xl px-5 py-3.5 shrink-0">
+                <div>
+                  <dt className="text-xs font-bold text-[#1b394d]">Farmers</dt>
+                  <dd className="text-lg sm:text-xl font-extrabold text-[#0d2433]">
+                    <AnimatedMetricCounter target={11850} />
+                  </dd>
+                </div>
+                <div className="border-l border-[#c3e8fb] pl-4 sm:pl-5">
+                  <dt className="text-xs font-bold text-[#1b394d]">Pantry Shelf</dt>
+                  <dd className="text-lg sm:text-xl font-extrabold text-[#0a74b5] tabular-nums">
+                    90 Days
+                  </dd>
+                </div>
+                <div className="border-l border-[#c3e8fb] pl-4 sm:pl-5">
+                  <dt className="text-xs font-bold text-[#1b394d]">Co-op Heritage</dt>
+                  <dd className="text-lg sm:text-xl font-extrabold text-[#0d2433] whitespace-nowrap">
+                    Since 1962
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            {/* 5 Signature Flavour Cards with Pack Size Selector & Descriptors */}
+            <motion.div
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
+              variants={SIGNATURE_GRID_VARIANTS}
+              initial={prefersReducedMotion ? false : 'hidden'}
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.08 }}
+            >
+              {SHOWCASE_PRODUCTS.map((product, idx) => (
+                <SignatureTiltProductCard
+                  key={product.id}
+                  product={product}
+                  idx={idx}
+                  recentlyAddedIds={recentlyAddedIds}
+                  prefersReducedMotion={Boolean(prefersReducedMotion)}
+                  onAddToCart={onAddToCart}
+                  onQuickView={onQuickView}
+                />
+              ))}
+            </motion.div>
+
+            {/* Curated Bundles & Weekly Milk Subscription (hits ≥ KES 1,500 Free Delivery naturally) */}
+            <div
+              data-testid="home-bundles-section"
+              className="pt-8 border-t border-[#c3e8fb]"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                    Free Delivery Unlocked Automatically (≥ KES 1,500)
+                  </div>
+                  <h3 className="text-2xl font-bold text-[#0d2433] mt-1 [text-wrap:balance]">
+                    Household Value Bundles &amp; Weekly Milk Plan
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateShop('all')}
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0a74b5] hover:text-[#0d2433] cursor-pointer self-start sm:self-auto"
+                >
+                  <span>Browse all 17 pack sizes</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <motion.div
+                className="grid grid-cols-1 md:grid-cols-3 gap-5"
+                variants={SIGNATURE_GRID_VARIANTS}
+                initial={prefersReducedMotion ? false : 'hidden'}
+                whileInView="visible"
+                viewport={{ once: true, amount: 0.08 }}
+              >
+                {HOME_BUNDLES.map((bundle) => {
+                  const isBundleAdded = bundleAddedId === bundle.id;
+                  const waBundleUrl = buildWhatsAppOrderUrl(bundle.items);
+                  return (
+                    <motion.article
+                      key={bundle.id}
+                      variants={SIGNATURE_CARD_VARIANTS}
+                      whileHover={
+                        prefersReducedMotion
+                          ? undefined
+                          : { y: -4, transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] } }
+                      }
+                      data-testid={`bundle-card-${bundle.id}`}
+                      className="rounded-2xl bg-[#eef8fe]/70 border border-[#c3e8fb] p-5 flex flex-col justify-between gap-4 will-change-transform"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#0a74b5]">
+                              {bundle.badge}
+                            </div>
+                            <h4 className="text-lg font-extrabold text-[#0d2433] mt-0.5">
+                              {bundle.title}
+                            </h4>
+                            <p className="text-sm text-[#1b394d] mt-0.5">
+                              {bundle.subtitle}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-xl font-extrabold text-[#0d2433] tabular-nums">
+                              KES {bundle.totalKes.toLocaleString()}
+                            </div>
+                            <div className="text-xs font-bold text-[#15803d]">
+                              Free Van Drop
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-white border border-[#c3e8fb] p-3 text-sm text-[#1b394d] leading-relaxed">
+                          <strong className="text-[#0d2433]">Includes:</strong>{' '}
+                          {bundle.contentsSummary}
+                        </div>
+
+                        {bundle.frequencyLabel && (
+                          <div className="text-xs font-bold text-[#0a74b5]">
+                            {bundle.frequencyLabel}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          data-testid={`add-bundle-${bundle.id}`}
+                          onClick={(e) =>
+                            handleTriggerAddBundle(
+                              bundle.id,
+                              bundle.items,
+                              bundle.title,
+                              e.currentTarget
+                            )
+                          }
+                          className={`btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-3 px-4 transition-colors cursor-pointer min-h-[44px] ${
+                            isBundleAdded
+                              ? 'bg-[#16a34a]'
+                              : 'bg-[#0d2433] hover:bg-[#0a74b5]'
+                          }`}
+                        >
+                          <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>{isBundleAdded ? 'Bundle Added ✓' : 'Add Bundle'}</span>
+                        </button>
+                        <a
+                          href={waBundleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Order ${bundle.title} on WhatsApp`}
+                          className="rounded-xl inline-flex items-center justify-center gap-1.5 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold px-3.5 py-3 min-h-[44px] transition-colors shrink-0"
+                        >
+                          <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                          <span>WhatsApp</span>
+                        </a>
+                      </div>
+                    </motion.article>
+                  );
+                })}
+              </motion.div>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <SectionPageBreak
         variant="horizon-wave"
@@ -225,29 +826,29 @@ export function HomePage({
         ribbonColor="rgba(39, 168, 236, 0.24)"
       />
 
-      {/* 3B. INTERACTIVE COLD-CHAIN CORRIDOR & ROUTE ESTIMATOR */}
+      {/* 4. DELIVERY CHECKER (Corridor & Cutoff Sync Into Cart + WhatsApp) */}
       <section
         data-testid="home-corridor-estimator"
-        className="py-12 sm:py-16 bg-gradient-to-b from-[#0d2433] via-[#0b3e63] to-[#0a74b5] text-white"
+        className="cv-section py-12 sm:py-16 bg-gradient-to-b from-[#0d2433] via-[#0b3e63] to-[#0a74b5] text-white"
       >
         <div className="site-container">
           <div className="layout-split-7-5 gap-8 lg:gap-12 items-start">
             <div className="space-y-6">
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#8fd5f7]">
-                  Chilled Van Dispatch · Direct from Limuru Plant
+                <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#8fd5f7]">
+                  Refrigerated Van Dispatch · Direct from Limuru
                 </div>
                 <h2 className="fluid-h2 font-bold tracking-tight text-white mt-2 [text-wrap:balance]">
                   Plan your doorstep cold-chain delivery
                 </h2>
-                <p className="text-sm sm:text-base text-white/80 mt-3 max-w-xl">
-                  Select your neighbourhood corridor and preferred dispatch slot to
-                  preview delivery fees, arrival times, and free-delivery thresholds.
+                <p className="text-base text-white/90 mt-3 max-w-xl leading-relaxed">
+                  Select your neighbourhood corridor and dispatch slot. Your chosen
+                  area and delivery window carry straight into checkout.
                 </p>
               </div>
 
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#8fd5f7] mb-3">
+                <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#8fd5f7] mb-3">
                   1. Choose delivery corridor
                 </div>
                 <div
@@ -263,14 +864,14 @@ export function HomePage({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedZoneId(zone.id)}
-                        className={`rounded-xl px-4 py-3.5 text-left border transition-all cursor-pointer ${
+                        className={`rounded-xl px-4 py-3.5 text-left border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
                           active
                             ? 'bg-white text-[#0d2433] border-white shadow-sm'
-                            : 'bg-white/10 text-white border-white/15 hover:bg-white/15 hover:border-white/30'
+                            : 'bg-white/12 text-white border-white/25 hover:bg-white/20'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold uppercase tracking-[0.12em] opacity-80">
+                          <span className="text-xs font-bold uppercase tracking-[0.1em]">
                             {zone.region}
                           </span>
                           <span className="text-xs font-extrabold tabular-nums">
@@ -287,8 +888,8 @@ export function HomePage({
               </div>
 
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#8fd5f7] mb-3">
-                  2. Choose dispatch window
+                <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#8fd5f7] mb-3">
+                  2. Choose dispatch window &amp; cut-off
                 </div>
                 <div
                   role="group"
@@ -303,15 +904,22 @@ export function HomePage({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedWindowId(win.id)}
-                        className={`rounded-xl px-4 py-3 text-left border transition-all cursor-pointer ${
+                        className={`rounded-xl px-4 py-3 text-left border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                           active
                             ? 'bg-[#8fd5f7] text-[#0d2433] border-[#8fd5f7]'
-                            : 'bg-white/10 text-white border-white/15 hover:bg-white/15 hover:border-white/30'
+                            : 'bg-white/12 text-white border-white/25 hover:bg-white/20'
                         }`}
                       >
-                        <div className="text-xs font-bold">{win.label}</div>
-                        <div className="text-[11px] font-medium opacity-85 tabular-nums mt-0.5">
+                        <div className="text-sm font-bold">{win.label}</div>
+                        <div className="text-xs font-semibold tabular-nums mt-0.5">
                           {win.timeRange}
+                        </div>
+                        <div
+                          className={`text-xs mt-1 font-medium ${
+                            active ? 'text-[#0d2433]' : 'text-[#8fd5f7]'
+                          }`}
+                        >
+                          {win.cutoffTime}
                         </div>
                       </button>
                     );
@@ -326,7 +934,7 @@ export function HomePage({
             >
               <div className="flex items-start justify-between gap-3 border-b border-[#eef8fe] pb-4">
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0a74b5] flex items-center gap-1.5">
+                  <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#0a74b5] flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{activeCorridorZone.region}</span>
                   </div>
@@ -335,7 +943,7 @@ export function HomePage({
                   </h3>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#0d2433]/60">
+                  <div className="text-xs font-bold text-[#1b394d]">
                     Dispatch fee
                   </div>
                   <div className="text-2xl font-extrabold text-[#0a74b5] tabular-nums">
@@ -344,44 +952,59 @@ export function HomePage({
                 </div>
               </div>
 
-              <div className="space-y-2.5 text-sm">
+              <div className="space-y-2.5 text-base">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[#0d2433]/65">Estimated arrival</span>
-                  <span className="font-bold text-[#0d2433] text-right tabular-nums">
-                    {activeCorridorZone.eta} · {activeCorridorWindow.timeRange}
+                  <span className="text-[#1b394d]">Order cut-off</span>
+                  <span className="font-bold text-[#0d2433] text-right">
+                    {activeCorridorWindow.cutoffTime}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[#0d2433]/65">Free delivery threshold</span>
+                  <span className="text-[#1b394d]">Arrival window</span>
+                  <span className="font-bold text-[#0d2433] text-right tabular-nums">
+                    {activeCorridorWindow.timeRange}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[#1b394d]">Free delivery</span>
                   <span className="font-bold text-[#0a74b5] text-right tabular-nums">
                     Orders KES {activeCorridorZone.freeOverKes.toLocaleString()}+
                   </span>
                 </div>
               </div>
 
-              <p className="text-xs text-[#0d2433]/75 leading-relaxed bg-[#eef8fe]/70 rounded-xl p-3.5 border border-[#c3e8fb]">
-                {activeCorridorWindow.description}. Sealed Relish yoghurts travel chilled
-                under 4°C directly from Limuru Dairy Farmers Cooperative plant.
+              <p className="text-sm text-[#1b394d] leading-relaxed bg-[#eef8fe] rounded-xl p-3.5 border border-[#c3e8fb]">
+                {activeCorridorZone.eta}. Relish yoghurts travel chilled below 4°C
+                straight from Maziwa House in Limuru.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => onNavigateShop()}
-                  className="btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider py-3.5 px-5 transition-colors cursor-pointer"
+                  data-testid="corridor-order-btn"
+                  onClick={() => {
+                    if (onSelectCorridorAndOrder) {
+                      onSelectCorridorAndOrder(selectedZoneId, selectedWindowId);
+                    } else {
+                      onNavigateShop();
+                    }
+                  }}
+                  className="btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider py-3.5 px-5 transition-colors cursor-pointer min-h-[44px]"
                 >
                   <span>Order for {activeCorridorZone.region}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
-                {onNavigate && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('farmer-services')}
-                    className="rounded-xl inline-flex items-center justify-center bg-[#eef8fe] hover:bg-[#dff1fb] text-[#0d2433] border border-[#c3e8fb] text-xs font-bold uppercase tracking-wider py-3.5 px-4 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Farmer Services
-                  </button>
-                )}
+                <a
+                  href={`https://wa.me/254713833814?text=${encodeURIComponent(
+                    `Hello Limuru Dairy, I would like chilled delivery to ${activeCorridorZone.label} during ${activeCorridorWindow.label} (${activeCorridorWindow.timeRange}).`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-xl inline-flex items-center justify-center gap-1.5 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold uppercase tracking-wider py-3.5 px-4 transition-colors whitespace-nowrap min-h-[44px]"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>WhatsApp Dispatch</span>
+                </a>
               </div>
             </div>
           </div>
@@ -395,78 +1018,115 @@ export function HomePage({
         ribbonColor="rgba(143, 213, 247, 0.35)"
       />
 
-      {/* 4. FROM FARM TO CUP (PINNED EDITORIAL SCROLL STORY) */}
-      <section className="py-12 sm:py-16 lg:py-24 bg-[#eef8fe]">
+      {/* 5. MERGED "FROM FARM TO CUP" STORY (4 Concise Steps + Maziwa House Video Toggle) */}
+      <section className="cv-section py-12 sm:py-16 lg:py-20 bg-[#eef8fe]">
         <div className="site-container">
-          <div className="mb-8 sm:mb-12">
-            <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-              From farm to cup
-            </h2>
-            <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-              Follow every drop of milk from Limuru’s emerald pastures through
-              rigorous cold-chain stewardship to your breakfast table.
-            </p>
+          <div className="mb-8 sm:mb-10 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div>
+              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
+                From farm to cup
+              </h2>
+              <p className="text-base text-[#1b394d] mt-4 max-w-2xl leading-relaxed">
+                Every drop is collected from 11,850 member farms across Limuru, tested
+                for density and freshness below 4°C inside Maziwa House, and dispatched
+                in our own chilled fleet.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 self-start lg:self-auto">
+              <button
+                type="button"
+                onClick={() => setShowPlantVideo((prev) => !prev)}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer min-h-[44px] ${
+                  showPlantVideo
+                    ? 'bg-[#0d2433] text-white border-[#0d2433]'
+                    : 'bg-white text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                }`}
+              >
+                <Film className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
+                <span>{showPlantVideo ? 'View Step Photos' : 'Watch Maziwa House Film'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="layout-split-6-6 gap-7 sm:gap-10 lg:gap-12 items-start">
-            {/* Pinned Sticky Visual Frame */}
+            {/* Sticky Real Photo / Plant Tour Frame */}
             <div className="min-[861px]:sticky min-[861px]:top-24">
-              <div className="bg-white rounded-2xl border border-[#c3e8fb] p-2.5 sm:p-4 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.14)]">
+              <div className="bg-white rounded-2xl border border-[#c3e8fb] p-3 sm:p-4 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.14)]">
                 <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#dff1fb]">
-                  <ResilientImage
-                    key={activeStep.id}
-                    src={activeStep.image}
-                    alt={`${activeStep.title} — ${activeStep.subtitle}`}
-                    loading="lazy"
-                    className="w-full h-full object-cover object-center transition-opacity duration-300"
-                  />
+                  {showPlantVideo ? (
+                    <video
+                      src={resolveAssetUrl('/assets/media/inside-our-plant.mp4')}
+                      controls
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                      poster={resolveAssetUrl('/assets/aistudio/Maziwa_hse_555665bd.webp')}
+                      aria-label="Walkthrough of Maziwa House processing floor and packaging in Limuru"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <ResilientImage
+                      key={activeStep.id}
+                      src={activeStep.image}
+                      alt={`${activeStep.title} — ${activeStep.subtitle}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover object-center"
+                    />
+                  )}
 
-                  {/* Frosted Dark-Glass Graphic Step Telemetry */}
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-4 sm:left-4 sm:right-4 rounded-xl bg-[#0d2433]/88 backdrop-blur-md border border-white/20 p-2.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-4 shadow-lg text-white">
-                    <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-                      <span className="text-xl sm:text-3xl font-extrabold text-[#8fd5f7] tabular-nums leading-none shrink-0">
-                        {activeStep.stepNumber}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[#8fd5f7] truncate">
-                          {activeStep.subtitle}
+                  {!showPlantVideo && (
+                    <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-4 sm:left-4 sm:right-4 rounded-xl bg-[#0d2433]/92 backdrop-blur-md border border-white/20 p-3 sm:p-4 flex items-center justify-between gap-3 shadow-lg text-white">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="text-xl sm:text-3xl font-extrabold text-[#8fd5f7] tabular-nums leading-none shrink-0">
+                          {activeStep.stepNumber}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold uppercase tracking-[0.12em] text-[#8fd5f7] truncate">
+                            {activeStep.subtitle}
+                          </div>
+                          <div className="text-sm sm:text-base font-bold text-white truncate">
+                            {activeStep.title}
+                          </div>
                         </div>
-                        <div className="text-xs sm:text-base font-bold text-white truncate">
-                          {activeStep.title}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[11px] font-semibold text-white/80 uppercase tracking-wider">
+                          {activeStep.metricLabel}
+                        </div>
+                        <div className="text-xs sm:text-sm font-extrabold text-[#8fd5f7] tabular-nums">
+                          {activeStep.metricValue}
                         </div>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-[9px] sm:text-[10px] font-semibold text-white/70 uppercase tracking-wider">
-                        {activeStep.metricLabel}
-                      </div>
-                      <div className="text-xs sm:text-sm font-extrabold text-[#8fd5f7] tabular-nums">
-                        {activeStep.metricValue}
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                {/* Minimal Step Selector Strip */}
-                <div className="grid grid-cols-5 gap-1.5 mt-2.5 sm:mt-3">
+                {/* 4-Step Selector Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-3">
                   {FARM_TO_CUP_STEPS.map((step, idx) => {
-                    const isActive = idx === activeStepIndex;
+                    const isActive = !showPlantVideo && idx === activeStepIndex;
                     return (
                       <button
                         key={step.id}
                         type="button"
-                        onClick={() => setActiveStepIndex(idx)}
-                        className={`rounded-lg p-1.5 sm:p-2.5 text-left transition-colors cursor-pointer ${
+                        onClick={() => {
+                          setShowPlantVideo(false);
+                          setActiveStepIndex(idx);
+                        }}
+                        className={`rounded-lg p-2.5 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
                           isActive
                             ? 'bg-[#0d2433] text-white'
-                            : 'bg-[#eef8fe] text-[#0d2433]/75 hover:bg-[#dff1fb]'
+                            : 'bg-[#eef8fe] text-[#0d2433] hover:bg-[#dff1fb]'
                         }`}
                       >
-                        <div className="text-[10px] sm:text-[11px] font-extrabold tabular-nums opacity-85">
+                        <div className="text-xs font-extrabold tabular-nums">
                           {step.stepNumber}
                         </div>
-                        <div className="text-[10px] sm:text-[11px] font-semibold truncate mt-0.5">
-                          {step.title}
+                        <div className="text-xs font-semibold truncate mt-0.5">
+                          {step.subtitle}
                         </div>
                       </button>
                     );
@@ -475,9 +1135,8 @@ export function HomePage({
               </div>
             </div>
 
-            {/* Scrolling 5 Steps with Vertical Sky-Blue Progress Rail */}
+            {/* 4 Concise Narrative Steps */}
             <div className="relative sm:pl-9">
-              {/* Vertical Progress Track */}
               <div
                 aria-hidden="true"
                 className="hidden sm:block absolute left-3 top-6 bottom-6 w-[3px] bg-[#c3e8fb] overflow-hidden"
@@ -502,14 +1161,16 @@ export function HomePage({
                         stepRefs.current[idx] = el;
                       }}
                       data-step-index={idx}
-                      onClick={() => setActiveStepIndex(idx)}
-                      className={`relative rounded-2xl p-6 sm:p-7 border transition-all duration-200 cursor-pointer ${
+                      onClick={() => {
+                        setShowPlantVideo(false);
+                        setActiveStepIndex(idx);
+                      }}
+                      className={`relative rounded-2xl p-5 sm:p-6 border transition-all duration-200 cursor-pointer ${
                         isActive
                           ? 'bg-white border-[#27a8ec] shadow-[0_16px_40px_-20px_rgba(13,36,51,0.16)]'
-                          : 'bg-white/70 border-[#c3e8fb] hover:bg-white'
+                          : 'bg-white/85 border-[#c3e8fb] hover:bg-white'
                       }`}
                     >
-                      {/* Rail Node Marker */}
                       <span
                         aria-hidden="true"
                         className={`hidden sm:block absolute -left-[29px] top-8 w-3 h-3 rounded-full border-2 transition-colors duration-300 ${
@@ -521,25 +1182,21 @@ export function HomePage({
 
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div className="flex items-baseline gap-2.5 min-w-0">
-                          <span
-                            className={`text-2xl sm:text-3xl font-extrabold tabular-nums leading-none tracking-tight shrink-0 ${
-                              isActive ? 'text-[#0a74b5]' : 'text-[#27a8ec]/75'
-                            }`}
-                          >
+                          <span className="text-2xl sm:text-3xl font-extrabold tabular-nums leading-none tracking-tight text-[#0a74b5] shrink-0">
                             {step.stepNumber}
                           </span>
-                          <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.14em] text-[#0a74b5]">
+                          <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#0a74b5]">
                             {step.subtitle}
                           </span>
                         </div>
-                        <span className="text-xs font-semibold text-[#0d2433]/60 tabular-nums shrink-0">
+                        <span className="text-xs font-bold text-[#1b394d] tabular-nums shrink-0">
                           {step.metricValue}
                         </span>
                       </div>
                       <h3 className="text-xl font-bold text-[#0d2433] mt-2">
                         {step.title}
                       </h3>
-                      <p className="text-sm leading-relaxed text-[#0d2433]/75 mt-2">
+                      <p className="text-base leading-relaxed text-[#1b394d] mt-2">
                         {step.description}
                       </p>
                     </div>
@@ -548,393 +1205,31 @@ export function HomePage({
               </div>
             </div>
           </div>
-
-          {/* Dedicated Cooperative Manager Testimonial Slot inside From Farm to Cup */}
-          <div
-            data-reveal="up"
-            data-testid="farm-to-cup-manager-testimonial"
-            className="mt-14 pt-14 border-t border-[#c3e8fb]"
-          >
-            <div className="bg-white rounded-2xl border border-[#c3e8fb] p-6 sm:p-8 lg:p-10 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.14)] layout-split-5-7 gap-8 lg:gap-10 items-center">
-              <div>
-                <div className="bg-[#eef8fe] rounded-xl p-2 border border-[#c3e8fb]">
-                  <ResilientImage
-                    src={MANAGERS_MESSAGE.image}
-                    alt={MANAGERS_MESSAGE.imageAlt}
-                    loading="lazy"
-                    className="w-full rounded-lg aspect-[4/3] object-cover object-[50%_18%]"
-                  />
-                </div>
-                <div className="pt-2.5 text-xs font-semibold text-[#0d2433]/75">
-                  {MANAGERS_MESSAGE.caption}
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-                  {MANAGERS_MESSAGE.eyebrow} · Leadership Commitment
-                </div>
-                <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0d2433]">
-                  {MANAGERS_MESSAGE.heading}
-                </h3>
-                <blockquote className="bg-[#eef8fe]/60 rounded-xl border border-[#c3e8fb] p-5 text-base sm:text-lg font-semibold text-[#0d2433] leading-relaxed">
-                  {MANAGERS_MESSAGE.quote}
-                </blockquote>
-                <div className="space-y-2.5 text-sm leading-relaxed text-[#0d2433]/80">
-                  {MANAGERS_MESSAGE.paragraphs.map((p, idx) => (
-                    <p key={idx}>{p}</p>
-                  ))}
-                </div>
-                <div className="pt-2 border-t border-[#eef8fe] text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  {MANAGERS_MESSAGE.role}
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
-      {/* 4B. INSIDE OUR PLANT (3 FADE-IN CARDS IN TURN + QUIET VIEWPORT VIDEO) */}
-      <InsidePlantSection active={isActivePage} onNavigate={onNavigate} />
 
-      <SectionPageBreak
-        variant="editorial-rule"
-        fromBg="#ffffff"
-        label="Limuru Culinary Pairing"
-        printBreakBefore
-      />
 
-      {/* 5. SERVE IT YOUR WAY (THREE CLICK-TO-FLIP 3D CARDS) */}
-      <section className="py-12 sm:py-16 lg:py-22 bg-white">
-        <div className="site-container">
-          <div data-reveal="up" className="mb-8 sm:mb-12">
-            <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-              Serve it your way
-            </h2>
-            <p className="text-sm sm:text-base text-[#0d2433]/70 mt-4 max-w-xl">
-              Click any recipe card to flip it in 3D and explore quick serving
-              ideas powered by Relish yoghurts.
-            </p>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-            {RECIPE_CARDS.map((recipe, idx) => {
-              const isFlipped = Boolean(flippedCards[recipe.id]);
-              const linkedProduct =
-                PRODUCTS.find((p) => p.id === recipe.productId) ?? PRODUCTS[0];
-              const isRecipeAdded = Boolean(recentlyAddedIds[linkedProduct.id]);
-
-              return (
-                <div
-                  key={recipe.id}
-                  data-reveal="up"
-                  style={{ transitionDelay: `${idx * 100}ms` }}
-                >
-                  <div
-                    data-testid={`recipe-card-${recipe.id}`}
-                    onClick={() => toggleFlip(recipe.id)}
-                    className={`flip-card-scene h-[415px] sm:h-[445px] cursor-pointer ${
-                      isFlipped ? 'is-flipped' : ''
-                    }`}
-                  >
-                    <div className="flip-card-inner">
-                      {/* Front Face */}
-                      <div className="flip-card-face flip-card-front rounded-2xl bg-[#eef8fe]/40 border border-[#c3e8fb] flex flex-col justify-between overflow-hidden shadow-[0_14px_38px_-18px_rgba(13,36,51,0.16)] hover:border-[#27a8ec] transition-colors">
-                      <div className="h-[250px] sm:h-[286px] overflow-hidden">
-                        <ProductStudioVisual
-                          src={recipe.image}
-                          alt={recipe.title}
-                          loading="lazy"
-                          glowColor={linkedProduct.glowColor}
-                          className="w-full h-full"
-                        />
-                      </div>
-                      <div className="p-4 sm:p-5 bg-white flex-1 flex flex-col justify-between border-t border-[#dff1fb]">
-                        <div>
-                          <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                            {recipe.prepTime} · Serves {recipe.serves}
-                          </div>
-                          <h3 className="text-lg sm:text-xl font-bold text-[#0d2433] mt-1">
-                            {recipe.title}
-                          </h3>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-3 border-t border-[#eef8fe]">
-                          <span className="text-xs text-[#0d2433]/65 truncate mr-2">
-                            {recipe.productLabel}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleFlip(recipe.id);
-                            }}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0a74b5] hover:text-[#0d2433] cursor-pointer shrink-0"
-                          >
-                            <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>View recipe</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Back Face */}
-                    <div className="flip-card-face flip-card-back rounded-2xl bg-[#eef8fe] border border-[#27a8ec]/40 p-5 sm:p-7 flex flex-col justify-between shadow-[0_18px_44px_-18px_rgba(10,116,181,0.25)]">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#c3e8fb]">
-                          <h3 className="text-lg font-bold text-[#0d2433]">
-                            {recipe.title}
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleFlip(recipe.id);
-                            }}
-                            className="text-xs font-bold uppercase tracking-wider text-[#0a74b5] hover:text-[#0d2433] cursor-pointer"
-                          >
-                            Back
-                          </button>
-                        </div>
-
-                        <div className="mt-4">
-                          <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                            Ingredients
-                          </div>
-                          <ul className="mt-2 space-y-1.5 text-xs text-[#0d2433]/85">
-                            {recipe.ingredients.map((ing) => (
-                              <li key={ing}>• {ing}</li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="mt-4">
-                          <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                            Method
-                          </div>
-                          <p className="mt-1.5 text-xs leading-relaxed text-[#0d2433]/80">
-                            {recipe.method}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onAddToCart(linkedProduct, e.currentTarget);
-                        }}
-                        className={`btn-shine w-full rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-3.5 px-4 transition-colors cursor-pointer ${
-                          isRecipeAdded
-                            ? 'bg-[#0a74b5]'
-                            : 'bg-[#0d2433] hover:bg-[#0a74b5]'
-                        }`}
-                      >
-                        {isRecipeAdded ? (
-                          <span>Added ✓</span>
-                        ) : (
-                          <>
-                            <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                            <span>
-                              Add {linkedProduct.flavourLabel} · KES {linkedProduct.priceKes}
-                            </span>
-                          </>
-                        )}
-                      </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      <SectionPageBreak
-        variant="horizon-wave"
-        fromBg="#ffffff"
-        toBg="#e9f6fd"
-        ribbonColor="rgba(143, 213, 247, 0.34)"
-      />
-
-      {/* 6. FIND YOUR FLAVOUR (2-QUESTION QUIZ) */}
-      <section className="py-12 sm:py-16 lg:py-22 bg-[#dff1fb]/70">
-        <div className="site-container">
-          <div className="layout-split-7-5 gap-8 lg:gap-12 items-center">
-            <div data-reveal="up" className="space-y-5 sm:space-y-6">
-              <div>
-                <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-                  Find your flavour
-                </h2>
-                <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4">
-                  Answer two quick questions and we will pair you with your ideal
-                  Limuru Fresh or Relish pack.
-                </p>
-              </div>
-
-              {/* Q1 Mood */}
-              <div className="bg-white rounded-2xl border border-[#c3e8fb] p-4 sm:p-6">
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5] mb-3.5">
-                  1. What is your mood today?
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {[
-                    { id: 'fruity', label: 'Bright & Fruity' },
-                    { id: 'classic', label: 'Smooth & Classic' },
-                    { id: 'indulgent', label: 'Dessert Treat' },
-                    { id: 'everyday', label: 'Everyday Milk' },
-                  ].map((opt) => {
-                    const active = quizAnswers.mood === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          setQuizAnswers((prev) => ({
-                            ...prev,
-                            mood: opt.id as QuizAnswers['mood'],
-                          }))
-                        }
-                        className={`rounded-xl px-3 py-3 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer ${
-                          active
-                            ? 'bg-[#0d2433] text-white'
-                            : 'bg-[#eef8fe] text-[#0d2433] hover:bg-[#c3e8fb]/65'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Q2 Quantity */}
-              <div className="bg-white rounded-2xl border border-[#c3e8fb] p-4 sm:p-6">
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5] mb-3.5">
-                  2. How much are you sharing?
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {[
-                    { id: 'single', label: 'Just for me (500ml)' },
-                    { id: 'medium', label: 'Couple / Small family (1L–2L)' },
-                    { id: 'family', label: 'Full household (3L+)' },
-                  ].map((opt) => {
-                    const active = quizAnswers.quantity === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          setQuizAnswers((prev) => ({
-                            ...prev,
-                            quantity: opt.id as QuizAnswers['quantity'],
-                          }))
-                        }
-                        className={`rounded-xl px-3 py-3 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer ${
-                          active
-                            ? 'bg-[#0d2433] text-white'
-                            : 'bg-[#eef8fe] text-[#0d2433] hover:bg-[#c3e8fb]/65'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Recommendation Card (slides in smoothly on selection changes) */}
-            <div data-reveal="up">
-              <div
-                key={quizRecommendation.product.id}
-                data-testid="quiz-result-card"
-                className="animate-quiz-slide-in bg-white rounded-2xl border border-[#c3e8fb] p-5 sm:p-8 shadow-[0_24px_60px_-24px_rgba(10,116,181,0.20)]"
-              >
-                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
-                  Your Cooperative Match
-                </div>
-                <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-                  <div className="w-full sm:w-40 h-44 shrink-0 rounded-xl border border-[#c3e8fb] overflow-hidden">
-                    <ProductStudioVisual
-                      src={quizRecommendation.product.image}
-                      alt={quizRecommendation.product.name}
-                      loading="lazy"
-                      glowColor={quizRecommendation.product.glowColor}
-                      className="w-full h-full"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#0a74b5]">
-                      {quizRecommendation.product.brand} · {quizRecommendation.product.size}
-                    </div>
-                    <h3 className="text-lg font-bold text-[#0d2433] mt-0.5">
-                      {quizRecommendation.product.name}
-                    </h3>
-                    <div className="text-2xl font-extrabold text-[#0d2433] mt-1 tabular-nums">
-                      KES {quizRecommendation.product.priceKes}
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-xs sm:text-sm text-[#0d2433]/75 mt-5 leading-relaxed">
-                  {quizRecommendation.reason}
-                </p>
-
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={(e) =>
-                      onAddToCart(quizRecommendation.product, e.currentTarget)
-                    }
-                    className={`btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-3.5 px-4 transition-colors cursor-pointer ${
-                      recentlyAddedIds[quizRecommendation.product.id]
-                        ? 'bg-[#0d2433]'
-                        : 'bg-[#0a74b5] hover:bg-[#0d2433]'
-                    }`}
-                  >
-                    {recentlyAddedIds[quizRecommendation.product.id] ? (
-                      <span>Added ✓</span>
-                    ) : (
-                      <>
-                        <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                        <span>Add to cart</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onQuickView(quizRecommendation.product)}
-                    className="btn-shine rounded-xl inline-flex items-center justify-center bg-[#eef8fe] hover:bg-[#dff1fb] text-[#0d2433] text-xs font-bold uppercase tracking-wider py-3.5 px-5 transition-colors cursor-pointer"
-                  >
-                    Quick view
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <SectionPageBreak
         variant="cream-arch"
-        fromBg="#e9f6fd"
+        fromBg="#eef8fe"
         toBg="#0d2433"
         ribbonColor="rgba(39, 168, 236, 0.25)"
       />
 
-      {/* 7. JOIN OUR JOURNEY DEEP OCEAN SIGN-UP BAND + BRAND STRIP */}
-      <section className="bg-gradient-to-b from-[#0d2433] via-[#0b3e63] to-[#0a74b5] text-white py-12 sm:py-16">
+      {/* 9. NEWSLETTER SIGN-UP BAND */}
+      <section className="cv-section bg-gradient-to-b from-[#0d2433] via-[#0b3e63] to-[#0a74b5] text-white py-12 sm:py-16">
         <div className="site-container">
           <div className="layout-split-6-6 gap-6 sm:gap-8 items-center">
             <div>
               <h2 className="fluid-h2 font-bold tracking-tight text-white">
                 Join our journey
               </h2>
-              <p className="text-sm sm:text-base text-white/80 mt-2">
-                Receive seasonal Relish flavour launches, cooperative farmer stories,
-                and Kiambu &amp; Nairobi retail stockist updates.
+              <p className="text-base text-white/90 mt-2 leading-relaxed">
+                Receive seasonal Relish flavour launches, cooperative farmer updates,
+                and Kiambu &amp; Nairobi stockist news.
               </p>
             </div>
 
@@ -955,25 +1250,25 @@ export function HomePage({
                   value={newsletterEmail}
                   onChange={(e) => setNewsletterEmail(e.target.value)}
                   placeholder="Enter your email address"
-                  className="flex-1 rounded-xl bg-white px-4 py-3.5 text-sm text-[#0d2433] placeholder:text-[#0d2433]/45 focus:outline-none focus:ring-2 focus:ring-[#8fd5f7]"
+                  className="flex-1 rounded-xl bg-white px-4 py-3.5 text-base text-[#0d2433] placeholder:text-[#1b394d]/65 focus:outline-none focus:ring-2 focus:ring-[#8fd5f7]"
                 />
                 <button
                   type="submit"
                   disabled={newsletterSubmitting}
-                  className="btn-shine rounded-xl bg-[#8fd5f7] hover:bg-white disabled:opacity-60 text-[#0d2433] text-xs font-bold uppercase tracking-[0.16em] px-7 py-4 transition-colors cursor-pointer shrink-0"
+                  className="btn-shine rounded-xl bg-[#8fd5f7] hover:bg-white disabled:opacity-60 text-[#0d2433] text-xs font-bold uppercase tracking-[0.16em] px-7 py-4 transition-colors cursor-pointer shrink-0 min-h-[48px]"
                 >
                   {newsletterSubmitting ? 'Saving...' : 'Subscribe'}
                 </button>
               </form>
               {newsletterError && (
-                <p className="text-xs font-semibold text-[#fecaca] mt-2" role="alert">
+                <p className="text-sm font-semibold text-[#fecaca] mt-2" role="alert">
                   {newsletterError}
                 </p>
               )}
               {newsletterSuccess && (
                 <p
                   data-testid="newsletter-success"
-                  className="text-xs font-semibold text-[#8fd5f7] mt-2"
+                  className="text-sm font-semibold text-[#8fd5f7] mt-2"
                   role="status"
                 >
                   {newsletterSuccess}
@@ -984,95 +1279,12 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Row of brand names */}
-      <section className="bg-[#eef8fe]/70 border-b border-[#c3e8fb] py-6 sm:py-8">
-        <div className="site-container">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-4 sm:gap-6 text-center">
-            {[
-              'Limuru Dairy Co-op',
-              'Limuru Fresh',
-              'Relish Yoghurt',
-              'LIMDA Feeds',
-              'KEBS Certified',
-              'Kenya Dairy Board',
-            ].map((brandName) => (
-              <span
-                key={brandName}
-                className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.16em] sm:tracking-[0.22em] text-[#0d2433]/65"
-              >
-                {brandName}
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <SectionPageBreak
-        variant="editorial-rule"
-        fromBg="#ffffff"
-        label="Cooperative Promise · Since 1962"
+      {/* Visual Certification Seals & Cooperative Brands Bar */}
+      <CooperativeTrustMarksStrip
+        onSelectCertifications={
+          onNavigate ? () => onNavigate('certifications') : undefined
+        }
       />
-
-      {/* 8. WHY CHOOSE US (Bottom of Homepage above Footer) */}
-      <section
-        id="why-choose-us"
-        data-reveal="up"
-        data-testid="home-why-choose-us"
-        className="bg-white pb-12 pt-4 sm:pb-16 lg:pb-20"
-      >
-        <div className="site-container">
-          <div className="flex flex-col min-[861px]:flex-row min-[861px]:items-end justify-between gap-5 sm:gap-6">
-            <div>
-              <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-                Cooperative Promise · Since 1962
-              </div>
-              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1">
-                Why choose us
-              </h2>
-            </div>
-
-            {onNavigate && (
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('farmer-services')}
-                  className="inline-flex items-center gap-1.5 bg-[#eef8fe] hover:bg-[#dff1fb] border border-[#c3e8fb] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#0d2433] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Farmer Services</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('certifications')}
-                  className="inline-flex items-center gap-1.5 bg-[#eef8fe] hover:bg-[#dff1fb] border border-[#c3e8fb] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#0d2433] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Certifications</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-8 sm:mt-10 layout-split-2 gap-4 sm:gap-5">
-            {WHY_CHOOSE_US_ITEMS.map((item) => (
-              <div
-                key={item.title}
-                className="flex items-start gap-3.5 sm:gap-4 rounded-2xl bg-[#eef8fe]/65 border border-[#c3e8fb] p-4 sm:p-6"
-              >
-                <span className="w-7 h-7 rounded-lg bg-[#0a74b5] text-white inline-flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="w-4 h-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <h4 className="text-sm font-bold text-[#0d2433]">{item.title}</h4>
-                  <p className="text-sm text-[#0d2433]/75 leading-relaxed mt-1">
-                    {item.description}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

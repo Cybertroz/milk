@@ -23,7 +23,7 @@ export function MediaPage() {
           {MEDIA_ARTICLES.map((article) => (
             <article
               key={article.id}
-              className="group layout-split-5-7 gap-6 sm:gap-8 rounded-2xl border border-[#c3e8fb] bg-[#f7fbff] hover:border-[#27a8ec] p-4 sm:p-8 lg:p-9 shadow-[0_18px_48px_-28px_rgba(13,36,51,0.16)] transition-all duration-300"
+              className="cv-section group layout-split-5-7 gap-6 sm:gap-8 rounded-2xl border border-[#c3e8fb] bg-[#f7fbff] hover:border-[#27a8ec] p-4 sm:p-8 lg:p-9 shadow-[0_18px_48px_-28px_rgba(13,36,51,0.16)] transition-all duration-300"
             >
               <div>
                 <div className="aspect-[3/2] rounded-xl bg-white p-1.5 border border-[#c3e8fb] overflow-hidden shadow-xs">

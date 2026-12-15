@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ABOUT_NAV_ITEMS,
+  CUSTOMER_TESTIMONIALS,
+  FARMER_VOICE,
   GALLERY_ITEMS,
   MANAGERS_MESSAGE,
   MEDIA_ARTICLES,
@@ -9,6 +11,7 @@ import {
 import {
   DELIVERY_WINDOWS,
   DELIVERY_ZONES,
+  HOME_BUNDLES,
   PRODUCTS,
   SHOWCASE_PRODUCTS,
   WHOLESALE_PACKS,
@@ -170,15 +173,30 @@ test('wholesale crate estimator and validation compute bulk discounts accurately
   assert.ok(quoteErrors.items);
 });
 
-test('quiz recommends appropriate dairy products', () => {
+test('quiz recommends appropriately scaled quantities and litre packs', () => {
   const rec1 = recommendProductFromQuiz({ mood: 'everyday', quantity: 'single' });
   assert.equal(rec1.product.id, 'long-life-milk-500ml');
+  assert.equal(rec1.recommendedQty, 1);
+  assert.equal(rec1.totalPriceKes, 70);
+
+  const rec1Family = recommendProductFromQuiz({ mood: 'everyday', quantity: 'family' });
+  assert.equal(rec1Family.product.id, 'long-life-milk-500ml');
+  assert.equal(rec1Family.recommendedQty, 12);
+  assert.equal(rec1Family.totalPriceKes, 840);
 
   const rec2 = recommendProductFromQuiz({ mood: 'classic', quantity: 'family' });
   assert.equal(rec2.product.id, 'vanilla-3l');
+  assert.equal(rec2.recommendedQty, 1);
+  assert.equal(rec2.totalPriceKes, 470);
 
   const rec3 = recommendProductFromQuiz({ mood: 'indulgent', quantity: 'single' });
   assert.equal(rec3.product.id, 'lemon-biscuit-500ml');
+  assert.equal(rec3.recommendedQty, 1);
+
+  const rec3Medium = recommendProductFromQuiz({ mood: 'indulgent', quantity: 'medium' });
+  assert.equal(rec3Medium.product.id, 'lemon-biscuit-500ml');
+  assert.equal(rec3Medium.recommendedQty, 3);
+  assert.equal(rec3Medium.totalPriceKes, 270);
 });
 
 test('Kenyan phone validation and WhatsApp URL builder work reliably', () => {
@@ -247,43 +265,43 @@ test('Gallery excludes SKU product cutouts and includes all documentary & CSR ph
 
   const imagePaths = new Set(GALLERY_ITEMS.map((item) => item.image));
   const requiredNewImages = [
-    '/assets/aistudio/IMG_8104_c231dfd9.jpg',
-    '/assets/aistudio/IMG_8003_9838f803.jpg',
-    '/assets/aistudio/IMG_8113_8a54a225.jpg',
-    '/assets/aistudio/IMG_8106_dd212b3b.jpg',
-    '/assets/aistudio/_DSC1622_2d268ac1.JPG',
-    '/assets/aistudio/_DSC1625_b3b69202.JPG',
-    '/assets/aistudio/_DSC1634_a8af3e20.JPG',
-    '/assets/aistudio/_DSC1663_662fa75b.JPG',
-    '/assets/aistudio/IMG_6293_7a029c5c.JPG',
-    '/assets/aistudio/IMG_6303_489ddcb8.JPG',
-    '/assets/aistudio/IMG_6314_059ee2dd.JPG',
-    '/assets/aistudio/IMG_6325_5237ff89.JPG',
-    '/assets/aistudio/IMG_6295_27a85e44.JPG',
-    '/assets/aistudio/IMG_7781__2__1f70f768.JPG',
-    '/assets/aistudio/IMG_7815__2__66751618.JPG',
-    '/assets/aistudio/IMG_7832_f32eaf76.JPG',
-    '/assets/aistudio/IMG_7773_2424efcb.JPG',
-    '/assets/aistudio/IMG_0428__2__e7f6b55c.JPG',
-    '/assets/aistudio/IMG_0433__2__64b262cd.JPG',
-    '/assets/aistudio/IMG_0496_bd6e1da1.JPG',
-    '/assets/aistudio/IMG_0505_1e6fb00e.JPG',
-    '/assets/aistudio/IMG_0455_c747daf8.JPG',
-    '/assets/aistudio/IMG_0472_590e4c9e.JPG',
-    '/assets/aistudio/IMG_0408__2__4b74aca0.JPG',
-    '/assets/aistudio/IMG_0419_7e68ca6e.JPG',
-    '/assets/aistudio/IMG_0409_d1493bb1.JPG',
-    '/assets/aistudio/IMG_0509__2__49c79c68.JPG',
-    '/assets/aistudio/IMG_0389_4e8dfba6.JPG',
-    '/assets/aistudio/IMG_0398_1317e502.JPG',
-    '/assets/aistudio/esl_art_8d78dfe3.png',
-    '/assets/aistudio/Scrolling_Vet_-_Copy_0deeb412.jpg',
-    '/assets/aistudio/IMG_4751_6b954f0d.jpg',
-    '/assets/aistudio/IMG_7707__2__26f52958.jpg',
-    '/assets/aistudio/IMG_5958_7709b32c.JPG',
-    '/assets/aistudio/edit_21_017b5c23.JPG',
-    '/assets/aistudio/Maziwa_hse_555665bd.jpeg',
-    '/assets/aistudio/DSC_0127_fbb33261.jpg',
+    '/assets/aistudio/IMG_8104_c231dfd9.webp',
+    '/assets/aistudio/IMG_8003_9838f803.webp',
+    '/assets/aistudio/IMG_8113_8a54a225.webp',
+    '/assets/aistudio/IMG_8106_dd212b3b.webp',
+    '/assets/aistudio/_DSC1622_2d268ac1.webp',
+    '/assets/aistudio/_DSC1625_b3b69202.webp',
+    '/assets/aistudio/_DSC1634_a8af3e20.webp',
+    '/assets/aistudio/_DSC1663_662fa75b.webp',
+    '/assets/aistudio/IMG_6293_7a029c5c.webp',
+    '/assets/aistudio/IMG_6303_489ddcb8.webp',
+    '/assets/aistudio/IMG_6314_059ee2dd.webp',
+    '/assets/aistudio/IMG_6325_5237ff89.webp',
+    '/assets/aistudio/IMG_6295_27a85e44.webp',
+    '/assets/aistudio/IMG_7781__2__1f70f768.webp',
+    '/assets/aistudio/IMG_7815__2__66751618.webp',
+    '/assets/aistudio/IMG_7832_f32eaf76.webp',
+    '/assets/aistudio/IMG_7773_2424efcb.webp',
+    '/assets/aistudio/IMG_0428__2__e7f6b55c.webp',
+    '/assets/aistudio/IMG_0433__2__64b262cd.webp',
+    '/assets/aistudio/IMG_0496_bd6e1da1.webp',
+    '/assets/aistudio/IMG_0505_1e6fb00e.webp',
+    '/assets/aistudio/IMG_0455_c747daf8.webp',
+    '/assets/aistudio/IMG_0472_590e4c9e.webp',
+    '/assets/aistudio/IMG_0408__2__4b74aca0.webp',
+    '/assets/aistudio/IMG_0419_7e68ca6e.webp',
+    '/assets/aistudio/IMG_0409_d1493bb1.webp',
+    '/assets/aistudio/IMG_0509__2__49c79c68.webp',
+    '/assets/aistudio/IMG_0389_4e8dfba6.webp',
+    '/assets/aistudio/IMG_0398_1317e502.webp',
+    '/assets/aistudio/milk_cartons_f9659651.webp',
+    '/assets/aistudio/Scrolling_Vet_-_Copy_0deeb412.webp',
+    '/assets/aistudio/IMG_4751_6b954f0d.webp',
+    '/assets/aistudio/IMG_7707__2__26f52958.webp',
+    '/assets/aistudio/IMG_5958_7709b32c.webp',
+    '/assets/aistudio/edit_21_017b5c23.webp',
+    '/assets/aistudio/Maziwa_hse_555665bd.webp',
+    '/assets/aistudio/DSC_0127_fbb33261.webp',
   ];
   for (const imgPath of requiredNewImages) {
     assert.equal(imagePaths.has(imgPath), true, `Missing uploaded gallery image: ${imgPath}`);
@@ -408,4 +426,24 @@ test('all uploaded assets, products, media articles, and gallery items resolve e
       `Missing explicit dimension mapping for ${imgPath}`
     );
   }
+});
+
+test('bundles qualify for free delivery and dispatch windows include explicit cutoff times', () => {
+  assert.equal(HOME_BUNDLES.length, 3);
+  for (const bundle of HOME_BUNDLES) {
+    assert.ok(bundle.totalKes >= 1500, `Bundle ${bundle.id} should qualify for free delivery`);
+    for (const item of bundle.items) {
+      assert.ok(PRODUCTS.some((p) => p.id === item.productId), `Invalid SKU ${item.productId}`);
+    }
+  }
+  for (const win of DELIVERY_WINDOWS) {
+    assert.ok(win.cutoffTime.length > 5, `Missing cutoffTime for window ${win.id}`);
+  }
+});
+
+test('named GM metrics, farmer voice, and verified customer testimonials are populated', () => {
+  assert.equal(MANAGERS_MESSAGE.name, 'Samuel Karanja');
+  assert.equal(MANAGERS_MESSAGE.metrics.length, 3);
+  assert.ok(FARMER_VOICE.name.length > 3);
+  assert.equal(CUSTOMER_TESTIMONIALS.length, 3);
 });

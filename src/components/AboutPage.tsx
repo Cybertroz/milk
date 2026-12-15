@@ -44,7 +44,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       />
 
       {/* 1. Manager's Message (White - First section in About Us) */}
-      <section id="managers-message" className="scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
+      <section id="managers-message" className="scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
             {MANAGERS_MESSAGE.eyebrow}
@@ -97,7 +97,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       />
 
       {/* 2. Who We Are (Pale Sky) */}
-      <section id="who-we-are" className="scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
+      <section id="who-we-are" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
             Who we are
@@ -152,7 +152,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       />
 
       {/* 2. Vision & Values (White) */}
-      <section id="vision-values" className="scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
+      <section id="vision-values" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
         <div className="site-container space-y-8 sm:space-y-12">
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
             Vision &amp; values
@@ -202,7 +202,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       </section>
 
       {/* 3. Strategic Plan (Pale Sky) */}
-      <section id="strategic-plan" className="scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
+      <section id="strategic-plan" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
             Strategic plan
@@ -234,7 +234,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       </section>
 
       {/* 4. History Timeline 1962 to 1997 with Side Panel Logo (Pale Sky) */}
-      <section id="history" className="scroll-mt-24 bg-[#dff1fb]/75 py-12 sm:py-16 lg:py-20">
+      <section id="history" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#dff1fb]/75 py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
             History

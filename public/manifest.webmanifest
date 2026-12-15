@@ -1,0 +1,21 @@
+{
+  "name": "Limuru Dairy Farmers' Co-operative Society | Limuru Fresh & Relish",
+  "short_name": "Limuru Dairy",
+  "description": "Shop fresh Relish yoghurts, 90-day Limuru Fresh milk, and LIMDA farmer dairy feeds directly from 11,850 Limuru highland dairy farmers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0d2433",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/assets/aistudio/LIMURU_FRESH_LOGO__2__-_Copy_726569a9.webp",
+      "sizes": "512x512",
+      "type": "image/webp"
+    }
+  ]
+}

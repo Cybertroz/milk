@@ -1,18 +1,56 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, MessageCircle, ShoppingBag, X } from 'lucide-react';
-import { AboutPage } from './components/AboutPage';
-import { AdminDispatchPage } from './components/AdminDispatchPage';
-import { CartDrawer } from './components/CartDrawer';
-import { CertificationsPage } from './components/CertificationsPage';
-import { FarmerServicesPage } from './components/FarmerServicesPage';
 import { Footer } from './components/Footer';
-import { GalleryPage } from './components/GalleryPage';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
-import { MediaPage } from './components/MediaPage';
-import { QuickViewModal, ShopPage } from './components/ShopPage';
-import { UserProfileModal } from './components/UserProfileModal';
-import type { AuthUser, CartItem, FlavourKey, PageRoute, Product } from './types/dairy';
+import type {
+  AuthUser,
+  CartItem,
+  ContactTopic,
+  DeliveryWindowId,
+  DeliveryZoneId,
+  FlavourKey,
+  PageRoute,
+  Product,
+} from './types/dairy';
+import type { LegalPolicyTab } from './components/LegalPolicyModal';
+
+const AboutPage = lazy(() =>
+  import('./components/AboutPage').then((m) => ({ default: m.AboutPage }))
+);
+const AdminDispatchPage = lazy(() =>
+  import('./components/AdminDispatchPage').then((m) => ({ default: m.AdminDispatchPage }))
+);
+const CartDrawer = lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
+const CertificationsPage = lazy(() =>
+  import('./components/CertificationsPage').then((m) => ({ default: m.CertificationsPage }))
+);
+const ContactInquiryModal = lazy(() =>
+  import('./components/ContactInquiryModal').then((m) => ({ default: m.ContactInquiryModal }))
+);
+const FarmerServicesPage = lazy(() =>
+  import('./components/FarmerServicesPage').then((m) => ({ default: m.FarmerServicesPage }))
+);
+const GalleryPage = lazy(() =>
+  import('./components/GalleryPage').then((m) => ({ default: m.GalleryPage }))
+);
+const LegalPolicyModal = lazy(() =>
+  import('./components/LegalPolicyModal').then((m) => ({ default: m.LegalPolicyModal }))
+);
+const MediaPage = lazy(() =>
+  import('./components/MediaPage').then((m) => ({ default: m.MediaPage }))
+);
+const ShopPage = lazy(() =>
+  import('./components/ShopPage').then((m) => ({ default: m.ShopPage }))
+);
+const QuickViewModal = lazy(() =>
+  import('./components/ShopPage').then((m) => ({ default: m.QuickViewModal }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
 import {
   FREE_DELIVERY_THRESHOLD_KES,
   PRODUCTS,
@@ -20,10 +58,17 @@ import {
   calculateCartSummary,
   getCartQuantityMap,
 } from './utils/catalog';
-import { getStoredOrderHistory } from './utils/orderStorage';
+import { getStoredOrderHistory, SEED_PAST_ORDERS } from './utils/orderStorage';
 import { MAX_ITEM_QUANTITY, sanitizeCartItemsClient } from './utils/security';
-import { buildHashUrl, parseHashRoute } from './utils/routing';
+import {
+  buildBrowserUrl,
+  buildHashUrl,
+  getPageMetadata,
+  parseBrowserRoute,
+} from './utils/routing';
 import { buildApiHeaders, getRuntimeConfig, resolveApiUrl, resolveAssetUrl } from './utils/wpConfig';
+
+const SEED_ORDER_NUMS = new Set(SEED_PAST_ORDERS.map((o) => o.orderNumber));
 
 const ALLOWED_PRODUCT_IDS = new Set(PRODUCTS.map((p) => p.id));
 
@@ -38,14 +83,113 @@ interface FlyingToken {
   deltaY: number;
 }
 
+function PageRouteFallback() {
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20" aria-busy="true">
+      <div className="h-4 w-32 bg-[#e8f5fc] mb-4" />
+      <div className="h-10 w-72 max-w-full bg-[#eef8fe] mb-8" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="h-64 bg-[#f4fafe] border border-[#0a74b5]/10" />
+        <div className="h-64 bg-[#f4fafe] border border-[#0a74b5]/10 hidden sm:block" />
+        <div className="h-64 bg-[#f4fafe] border border-[#0a74b5]/10 hidden lg:block" />
+      </div>
+    </div>
+  );
+}
+
+function RouteRevealBoundary({
+  routeKey,
+  pendingSection,
+  onSectionHandled,
+  children,
+}: {
+  routeKey: PageRoute;
+  pendingSection?: string;
+  onSectionHandled: () => void;
+  children: React.ReactNode;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof window === 'undefined') return;
+
+    const targets = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '.heading-underline, [data-reveal="up"], [data-reveal="curtain"]'
+      )
+    );
+    if (targets.length === 0) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || typeof IntersectionObserver === 'undefined') {
+      targets.forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.01, rootMargin: '80px 0px 40px 0px' }
+    );
+
+    targets.forEach((el) => {
+      el.classList.remove('is-visible');
+      observer.observe(el);
+    });
+
+    const fallbackTimer = window.setTimeout(() => {
+      targets.forEach((el) => el.classList.add('is-visible'));
+    }, 450);
+
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [routeKey]);
+
+  useEffect(() => {
+    if (routeKey === 'about' && pendingSection) {
+      const timer = window.setTimeout(() => {
+        const target = document.getElementById(pendingSection);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        onSectionHandled();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [routeKey, pendingSection, onSectionHandled]);
+
+  return (
+    <div
+      ref={containerRef}
+      key={routeKey}
+      id={`page-${routeKey}`}
+      data-page-block={routeKey}
+      className="page-block animate-page-in relative w-full overflow-x-clip"
+    >
+      {children}
+    </div>
+  );
+}
+
 export default function App() {
   const initialRoute = (() => {
-    if (typeof window !== 'undefined' && window.location.hash) {
-      const parsed = parseHashRoute(window.location.hash);
-      if (parsed.page) return { page: parsed.page, sectionId: parsed.sectionId, scrollFooter: false };
-      if (parsed.scrollFooter) return { page: 'home' as PageRoute, scrollFooter: true };
-    }
     const wpPage = getRuntimeConfig().initialPage;
+    if (typeof window !== 'undefined') {
+      const parsed = parseBrowserRoute(window.location.pathname, window.location.hash);
+      if (parsed.scrollFooter) return { page: 'home' as PageRoute, scrollFooter: true };
+      if (parsed.page && (parsed.page !== 'home' || parsed.sectionId || !wpPage)) {
+        return { page: parsed.page, sectionId: parsed.sectionId, scrollFooter: false };
+      }
+    }
     return wpPage
       ? { page: wpPage, scrollFooter: false }
       : { page: 'home' as PageRoute, scrollFooter: false };
@@ -55,6 +199,9 @@ export default function App() {
     initialRoute.sectionId
   );
   const [shopFlavour, setShopFlavour] = useState<FlavourKey>('all');
+  const [shopInitialMode, setShopInitialMode] = useState<'retail' | 'wholesale'>('retail');
+  const [preferredZoneId, setPreferredZoneId] = useState<DeliveryZoneId>('limuru-tigoni');
+  const [preferredWindowId, setPreferredWindowId] = useState<DeliveryWindowId>('morning');
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = window.localStorage.getItem(CART_STORAGE_KEY);
@@ -66,7 +213,13 @@ export default function App() {
     }
   });
   const [cartOpen, setCartOpen] = useState(false);
+  const [hasOpenedCart, setHasOpenedCart] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [hasOpenedProfile, setHasOpenedProfile] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactTopic, setContactTopic] = useState<ContactTopic>('stockist-application');
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalPolicyTab>('privacy');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [orderHistoryCount, setOrderHistoryCount] = useState<number>(() => {
@@ -125,6 +278,38 @@ export default function App() {
     setSessionToken(token ?? null);
   }, []);
 
+  const refreshOrderBadgeCount = useCallback(async (user: AuthUser | null, token?: string | null) => {
+    if (!user) {
+      setOrderHistoryCount(getStoredOrderHistory().length);
+      return;
+    }
+    const localNonSeed = getStoredOrderHistory().filter(
+      (o) => !SEED_ORDER_NUMS.has(o.orderNumber)
+    ).length;
+    setOrderHistoryCount(localNonSeed);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(resolveApiUrl('/api/orders/my'), {
+        credentials: 'same-origin',
+        headers: buildApiHeaders(headers),
+      });
+      if (!res.ok) return;
+      const ct = res.headers.get('content-type') ?? '';
+      if (!ct.includes('application/json')) return;
+      const data = (await res.json()) as { orders?: unknown[] };
+      if (Array.isArray(data.orders)) {
+        setOrderHistoryCount(Math.max(data.orders.length, localNonSeed));
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOrderBadgeCount(authUser, sessionToken);
+  }, [authUser, sessionToken, refreshOrderBadgeCount]);
+
   const handleSignOut = useCallback(() => {
     setAuthUser(null);
     setSessionToken(null);
@@ -146,10 +331,17 @@ export default function App() {
     }
   }, [cart]);
 
-  // Listen to browser hash/history changes so Back/Forward and direct hashes switch blocks smoothly
+  // Sync document.title with active page route for SEO & browser tabs
   useEffect(() => {
-    const applyHashRoute = () => {
-      const next = parseHashRoute(window.location.hash);
+    if (typeof document !== 'undefined') {
+      document.title = getPageMetadata(activePage).title;
+    }
+  }, [activePage]);
+
+  // Listen to browser hash/history changes so Back/Forward, clean paths, and direct hashes switch blocks smoothly
+  useEffect(() => {
+    const applyBrowserRoute = () => {
+      const next = parseBrowserRoute(window.location.pathname, window.location.hash);
       setCartOpen(false);
       setProfileOpen(false);
       setQuickViewProduct(null);
@@ -166,16 +358,16 @@ export default function App() {
         setActivePage(next.page);
         setPendingSection(next.sectionId);
         if (!next.sectionId) {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo({ top: 0, behavior: 'auto' });
         }
       }
     };
 
-    window.addEventListener('hashchange', applyHashRoute);
-    window.addEventListener('popstate', applyHashRoute);
+    window.addEventListener('hashchange', applyBrowserRoute);
+    window.addEventListener('popstate', applyBrowserRoute);
     return () => {
-      window.removeEventListener('hashchange', applyHashRoute);
-      window.removeEventListener('popstate', applyHashRoute);
+      window.removeEventListener('hashchange', applyBrowserRoute);
+      window.removeEventListener('popstate', applyBrowserRoute);
     };
   }, []);
 
@@ -198,110 +390,57 @@ export default function App() {
     };
   }, []);
 
-  // Scroll-triggered heading underline draw & block fade-up reveals scoped to the active block
+  // Enable scroll reveal animations once mounted
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setRevealReady(true);
-
-    const activeBlock =
-      document.getElementById(`page-${activePage}`) ?? appRootRef.current ?? document;
-    const getTargets = () =>
-      Array.from(
-        activeBlock.querySelectorAll<HTMLElement>('.heading-underline, [data-reveal="up"]')
-      );
-
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion || typeof IntersectionObserver === 'undefined') {
-      getTargets().forEach((el) => el.classList.add('is-visible'));
-      return;
+    if (typeof window !== 'undefined') {
+      setRevealReady(true);
     }
+  }, []);
 
-    const revealIfInOrAboveViewport = (el: HTMLElement) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.top <= window.innerHeight + 80) {
-        el.classList.add('is-visible');
-        return true;
-      }
-      return false;
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-visible');
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.01, rootMargin: '80px 0px 40px 0px' }
-    );
-
-    const observeTargets = () => {
-      getTargets().forEach((el) => {
-        if (!el.classList.contains('is-visible') && !revealIfInOrAboveViewport(el)) {
-          observer.observe(el);
-        }
-      });
-    };
-
-    getTargets().forEach((el) => el.classList.remove('is-visible'));
-    observeTargets();
-
-    const mutationObserver =
-      typeof MutationObserver !== 'undefined' && activeBlock instanceof HTMLElement
-        ? new MutationObserver(() => observeTargets())
-        : null;
-    mutationObserver?.observe(activeBlock, { childList: true, subtree: true });
-
-    // Safety fallback so elements on short mobile screens never remain hidden at opacity: 0
-    const fallbackTimer = window.setTimeout(() => {
-      getTargets().forEach((el) => el.classList.add('is-visible'));
-    }, 450);
-
-    return () => {
-      observer.disconnect();
-      mutationObserver?.disconnect();
-      window.clearTimeout(fallbackTimer);
-    };
-  }, [activePage]);
-
-  // Scroll to target section once the matching block is shown
-  useEffect(() => {
-    if (activePage === 'about' && pendingSection) {
-      const timer = window.setTimeout(() => {
-        const target = document.getElementById(pendingSection);
-        if (target) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-        setPendingSection(undefined);
-      }, 60);
-      return () => window.clearTimeout(timer);
-    }
-  }, [activePage, pendingSection]);
+  const handleSectionHandled = useCallback(() => {
+    setPendingSection(undefined);
+  }, []);
 
   const navigateTo = useCallback((page: PageRoute, sectionId?: string) => {
     setCartOpen(false);
     setQuickViewProduct(null);
-    const targetHash = buildHashUrl(page, sectionId);
-    if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash;
-    } else {
-      setActivePage(page);
-      setPendingSection(sectionId);
-      if (!sectionId) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+    const runtimeCfg = getRuntimeConfig();
+    const isWpEmbed = Boolean(runtimeCfg.assetBaseUrl || runtimeCfg.apiBaseUrl);
+
+    if (isWpEmbed) {
+      const targetHash = buildHashUrl(page, sectionId);
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
       }
+    } else {
+      const targetUrl = buildBrowserUrl(page, sectionId);
+      const currentUrl = `${window.location.pathname}${window.location.hash}`;
+      if (currentUrl !== targetUrl) {
+        window.history.pushState(null, '', targetUrl);
+      }
+    }
+
+    setActivePage(page);
+    setPendingSection(sectionId);
+    if (!sectionId) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, []);
 
   const handleNavigateShop = useCallback(
     (flavour: FlavourKey = 'all') => {
       setShopFlavour(flavour);
+      setShopInitialMode('retail');
       navigateTo('shop');
     },
     [navigateTo]
   );
+
+  const handleNavigateWholesale = useCallback(() => {
+    setShopFlavour('all');
+    setShopInitialMode('wholesale');
+    navigateTo('shop');
+  }, [navigateTo]);
 
   const handleScrollToFooter = useCallback(() => {
     if (window.location.hash !== '#footer-contact') {
@@ -433,21 +572,103 @@ export default function App() {
     setCart([]);
   }, []);
 
-  const cartQuantities = getCartQuantityMap(cart);
+  const cartQuantities = useMemo(() => getCartQuantityMap(cart), [cart]);
+  const cartSummary = useMemo(() => calculateCartSummary(cart), [cart]);
+  const { itemCount } = cartSummary;
 
-  const handleOrderNow = useCallback(
-    (product: Product, sourceEl?: HTMLElement | null, quantity = 1) => {
-      if (!cartQuantities[product.id]) {
-        handleAddToCart(product, sourceEl, quantity);
+  const openCart = useCallback(() => {
+    setHasOpenedCart(true);
+    setCartOpen(true);
+  }, []);
+
+  const handleAddBundle = useCallback(
+    (items: CartItem[], bundleLabel: string, sourceEl?: HTMLElement | null) => {
+      if (items.length === 0) return;
+      setCart((prev) => {
+        const next = [...prev];
+        for (const entry of items) {
+          const safeQty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.floor(entry.quantity)));
+          const existingIdx = next.findIndex((c) => c.productId === entry.productId);
+          if (existingIdx >= 0) {
+            next[existingIdx] = {
+              ...next[existingIdx],
+              quantity: Math.min(MAX_ITEM_QUANTITY, next[existingIdx].quantity + safeQty),
+            };
+          } else {
+            next.push({ productId: entry.productId, quantity: safeQty });
+          }
+        }
+        return next;
+      });
+
+      const firstProduct = PRODUCTS.find((p) => p.id === items[0].productId);
+      if (firstProduct) {
+        triggerFlyToCart(firstProduct.image, sourceEl);
       }
-      setCartToast(null);
-      setCartOpen(true);
+
+      const bundleSubtotal = items.reduce((sum, entry) => {
+        const product = PRODUCTS.find((p) => p.id === entry.productId);
+        return sum + (product ? product.priceKes * entry.quantity : 0);
+      }, 0);
+
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setCartToast({
+        id: Date.now(),
+        name: bundleLabel,
+        size: `${items.length} pack types`,
+        priceKes: bundleSubtotal,
+        quantity: 1,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
+        setCartToast(null);
+      }, 3200);
     },
-    [cartQuantities, handleAddToCart]
+    [triggerFlyToCart]
   );
 
-  const cartSummary = calculateCartSummary(cart);
-  const { itemCount } = cartSummary;
+  const handleSelectCorridorAndOrder = useCallback(
+    (zoneId: DeliveryZoneId, windowId: DeliveryWindowId) => {
+      setPreferredZoneId(zoneId);
+      setPreferredWindowId(windowId);
+      if (cart.length > 0) {
+        openCart();
+      } else {
+        const shopAnchor = document.getElementById('home-shop-section');
+        if (shopAnchor) {
+          shopAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          handleNavigateShop('all');
+        }
+      }
+    },
+    [cart.length, openCart, handleNavigateShop]
+  );
+
+  const openProfile = useCallback(() => {
+    void refreshOrderBadgeCount(authUser, sessionToken);
+    setHasOpenedProfile(true);
+    setProfileOpen(true);
+  }, [authUser, sessionToken, refreshOrderBadgeCount]);
+
+  const openContactModal = useCallback((topic: ContactTopic = 'stockist-application') => {
+    setContactTopic(topic);
+    setContactOpen(true);
+  }, []);
+
+  const openLegalModal = useCallback((tab: LegalPolicyTab = 'privacy') => {
+    setLegalTab(tab);
+    setLegalOpen(true);
+  }, []);
+
+  const handleQuickView = useCallback((product: Product) => {
+    setQuickViewProduct(product);
+  }, []);
+
+  const handleCloseQuickView = useCallback(() => {
+    setQuickViewProduct(null);
+  }, []);
 
   return (
     <div
@@ -465,180 +686,178 @@ export default function App() {
         cartBtnRef={cartBtnRef}
         onNavigate={navigateTo}
         onSelectFlavour={handleNavigateShop}
-        onQuickViewProduct={(product) => setQuickViewProduct(product)}
+        onQuickViewProduct={handleQuickView}
         onAddToCart={handleAddToCart}
         onScrollToFooter={handleScrollToFooter}
-        onOpenCart={() => setCartOpen(true)}
-        onOpenProfile={() => {
-          setOrderHistoryCount(getStoredOrderHistory().length);
-          setProfileOpen(true);
-        }}
+        onOpenCart={openCart}
+        onOpenProfile={openProfile}
       />
 
-      <main className="flex-1">
-        <div
-          id="page-home"
-          data-page-block="home"
-          hidden={activePage !== 'home'}
-          className={activePage === 'home' ? 'page-block animate-page-in' : 'page-block'}
-        >
-          <HomePage
-            isActivePage={activePage === 'home'}
-            onNavigate={navigateTo}
-            onNavigateShop={handleNavigateShop}
-            onAddToCart={handleAddToCart}
-            onQuickView={(product) => setQuickViewProduct(product)}
-            recentlyAddedIds={recentlyAddedIds}
-          />
-        </div>
+      <main className="relative z-10 flex-1 overflow-x-clip">
+        <Suspense fallback={<PageRouteFallback />}>
+          <RouteRevealBoundary
+            routeKey={activePage}
+            pendingSection={pendingSection}
+            onSectionHandled={handleSectionHandled}
+          >
+            {activePage === 'home' && (
+              <HomePage
+                isActivePage={true}
+                onNavigate={navigateTo}
+                onNavigateShop={handleNavigateShop}
+                onNavigateWholesale={handleNavigateWholesale}
+                onAddToCart={handleAddToCart}
+                onAddBundle={handleAddBundle}
+                onSelectCorridorAndOrder={handleSelectCorridorAndOrder}
+                onQuickView={handleQuickView}
+                recentlyAddedIds={recentlyAddedIds}
+              />
+            )}
 
-        <div
-          id="page-about"
-          data-page-block="about"
-          hidden={activePage !== 'about'}
-          className={activePage === 'about' ? 'page-block animate-page-in' : 'page-block'}
-        >
-          <AboutPage onNavigate={navigateTo} />
-        </div>
+            {activePage === 'about' && <AboutPage onNavigate={navigateTo} />}
 
-        <div
-          id="page-farmer-services"
-          data-page-block="farmer-services"
-          hidden={activePage !== 'farmer-services'}
-          className={
-            activePage === 'farmer-services' ? 'page-block animate-page-in' : 'page-block'
-          }
-        >
-          <FarmerServicesPage onNavigate={navigateTo} />
-        </div>
+            {activePage === 'farmer-services' && (
+              <FarmerServicesPage
+                onNavigate={navigateTo}
+                onApplyStockist={() => openContactModal('stockist-application')}
+              />
+            )}
 
-        <div
-          id="page-certifications"
-          data-page-block="certifications"
-          hidden={activePage !== 'certifications'}
-          className={
-            activePage === 'certifications' ? 'page-block animate-page-in' : 'page-block'
-          }
-        >
-          <CertificationsPage onNavigate={navigateTo} />
-        </div>
+            {activePage === 'certifications' && <CertificationsPage onNavigate={navigateTo} />}
 
-        <div
-          id="page-shop"
-          data-page-block="shop"
-          hidden={activePage !== 'shop'}
-          className={activePage === 'shop' ? 'page-block animate-page-in' : 'page-block'}
-        >
-          <ShopPage
-            initialFlavour={shopFlavour}
-            cartQuantities={cartQuantities}
-            onAddToCart={handleAddToCart}
-            onUpdateQty={handleUpdateQty}
-            onSetQty={handleSetQty}
-            onOpenCart={() => setCartOpen(true)}
-            recentlyAddedIds={recentlyAddedIds}
-            quickViewProduct={activePage === 'shop' ? quickViewProduct : null}
-            onOpenQuickView={(product) => setQuickViewProduct(product)}
-            onCloseQuickView={() => setQuickViewProduct(null)}
-          />
-        </div>
+            {activePage === 'shop' && (
+              <ShopPage
+                initialFlavour={shopFlavour}
+                initialMode={shopInitialMode}
+                cartQuantities={cartQuantities}
+                onAddToCart={handleAddToCart}
+                onUpdateQty={handleUpdateQty}
+                onSetQty={handleSetQty}
+                onOpenCart={openCart}
+                recentlyAddedIds={recentlyAddedIds}
+                quickViewProduct={quickViewProduct}
+                onOpenQuickView={handleQuickView}
+                onCloseQuickView={handleCloseQuickView}
+              />
+            )}
 
-        <div
-          id="page-gallery"
-          data-page-block="gallery"
-          hidden={activePage !== 'gallery'}
-          className={activePage === 'gallery' ? 'page-block animate-page-in' : 'page-block'}
-        >
-          <GalleryPage />
-        </div>
+            {activePage === 'gallery' && <GalleryPage />}
 
-        <div
-          id="page-media"
-          data-page-block="media"
-          hidden={activePage !== 'media'}
-          className={activePage === 'media' ? 'page-block animate-page-in' : 'page-block'}
-        >
-          <MediaPage />
-        </div>
+            {activePage === 'media' && <MediaPage />}
 
-        <div
-          id="page-admin"
-          data-page-block="admin"
-          hidden={activePage !== 'admin'}
-          className={activePage === 'admin' ? 'page-block animate-page-in' : 'page-block'}
-        >
-          <AdminDispatchPage authUser={authUser} onNavigate={navigateTo} />
-        </div>
+            {activePage === 'admin' && (
+              <AdminDispatchPage authUser={authUser} onNavigate={navigateTo} />
+            )}
+          </RouteRevealBoundary>
+        </Suspense>
       </main>
 
-      <div className={itemCount > 0 && !cartOpen ? 'pb-20 sm:pb-16' : ''}>
-        <Footer onNavigate={(page) => navigateTo(page)} />
+      <div className={!cartOpen ? 'pb-16 md:pb-20' : ''}>
+        <Footer
+          onNavigate={navigateTo}
+          onOpenContact={openContactModal}
+          onOpenLegal={openLegalModal}
+        />
       </div>
+
+      {/* Contact / Stockist Inquiry Modal */}
+      {contactOpen && (
+        <Suspense fallback={null}>
+          <ContactInquiryModal
+            isOpen={contactOpen}
+            initialTopic={contactTopic}
+            onClose={() => setContactOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Legal Policy Modal (Privacy DPA 2019, Terms, Cold-Chain Returns) */}
+      {legalOpen && (
+        <Suspense fallback={null}>
+          <LegalPolicyModal
+            isOpen={legalOpen}
+            initialTab={legalTab}
+            onClose={() => setLegalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Global Quick View Modal when opened from Home Page */}
       {activePage !== 'shop' && quickViewProduct && (
-        <QuickViewModal
-          product={quickViewProduct}
-          onClose={() => setQuickViewProduct(null)}
-          onSelectProduct={(product) => setQuickViewProduct(product)}
-          onAddToCart={handleAddToCart}
-        />
+        <Suspense fallback={null}>
+          <QuickViewModal
+            product={quickViewProduct}
+            onClose={handleCloseQuickView}
+            onSelectProduct={handleQuickView}
+            onAddToCart={handleAddToCart}
+          />
+        </Suspense>
       )}
 
-      {/* Slide-out Cart Drawer */}
-      <CartDrawer
-        isOpen={cartOpen}
-        cart={cart}
-        authUser={authUser}
-        sessionToken={sessionToken}
-        onSignedIn={handleSignedIn}
-        onSignOut={handleSignOut}
-        onClose={() => {
-          setCartOpen(false);
-          setOrderHistoryCount(getStoredOrderHistory().length);
-        }}
-        onUpdateQty={handleUpdateQty}
-        onSetQty={handleSetQty}
-        onRemoveItem={handleRemoveItem}
-        onClearCart={() => {
-          handleClearCart();
-          setOrderHistoryCount(getStoredOrderHistory().length);
-        }}
-        onGoShop={() => handleNavigateShop('all')}
-        onOpenProfile={() => {
-          setCartOpen(false);
-          setOrderHistoryCount(getStoredOrderHistory().length);
-          setProfileOpen(true);
-        }}
-      />
+      {/* Slide-out Cart Drawer (lazy-mounted on first open) */}
+      {(cartOpen || hasOpenedCart) && (
+        <Suspense fallback={null}>
+          <CartDrawer
+            isOpen={cartOpen}
+            cart={cart}
+            authUser={authUser}
+            sessionToken={sessionToken}
+            initialZoneId={preferredZoneId}
+            initialWindowId={preferredWindowId}
+            onSignedIn={handleSignedIn}
+            onSignOut={handleSignOut}
+            onClose={() => {
+              setCartOpen(false);
+              void refreshOrderBadgeCount(authUser, sessionToken);
+            }}
+            onUpdateQty={handleUpdateQty}
+            onSetQty={handleSetQty}
+            onRemoveItem={handleRemoveItem}
+            onClearCart={() => {
+              handleClearCart();
+              void refreshOrderBadgeCount(authUser, sessionToken);
+            }}
+            onGoShop={() => handleNavigateShop('all')}
+            onOpenProfile={() => {
+              setCartOpen(false);
+              openProfile();
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* User Profile & Cached My Orders Modal */}
-      <UserProfileModal
-        isOpen={profileOpen}
-        authUser={authUser}
-        onSignedIn={handleSignedIn}
-        onSignOut={handleSignOut}
-        onClose={() => {
-          setProfileOpen(false);
-          setOrderHistoryCount(getStoredOrderHistory().length);
-        }}
-        onOrdersCleared={() => setOrderHistoryCount(0)}
-        onReorder={(items) => {
-          for (const item of items) {
-            const product = PRODUCTS.find((p) => p.id === item.productId);
-            if (product) {
-              handleAddToCart(product, null, item.quantity);
-            }
-          }
-        }}
-        onGoShop={() => handleNavigateShop('all')}
-      />
+      {/* User Profile & Cached My Orders Modal (lazy-mounted on first open) */}
+      {(profileOpen || hasOpenedProfile) && (
+        <Suspense fallback={null}>
+          <UserProfileModal
+            isOpen={profileOpen}
+            authUser={authUser}
+            sessionToken={sessionToken}
+            onSignedIn={handleSignedIn}
+            onSignOut={handleSignOut}
+            onClose={() => {
+              setProfileOpen(false);
+              void refreshOrderBadgeCount(authUser, sessionToken);
+            }}
+            onOrdersCleared={() => setOrderHistoryCount(0)}
+            onReorder={(items) => {
+              for (const item of items) {
+                const product = PRODUCTS.find((p) => p.id === item.productId);
+                if (product) {
+                  handleAddToCart(product, null, item.quantity);
+                }
+              }
+            }}
+            onGoShop={() => handleNavigateShop('all')}
+          />
+        </Suspense>
+      )}
 
-      {/* Persistent Bottom Checkout Bar whenever basket has items */}
+      {/* Desktop Persistent Bottom Checkout Bar whenever basket has items */}
       {itemCount > 0 && !cartOpen && (
         <div
           data-testid="floating-checkout-bar"
-          className="print-hide fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[55] w-[calc(100vw-1.5rem)] max-w-lg bg-[#0d2433] text-white border border-[#27a8ec]/50 shadow-[0_18px_48px_-12px_rgba(13,36,51,0.55)] px-4 py-3 flex items-center justify-between gap-3"
+          className="print-hide hidden md:flex fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[55] w-[calc(100vw-1.5rem)] max-w-lg bg-[#0d2433] text-white border border-[#27a8ec]/50 shadow-[0_18px_48px_-12px_rgba(13,36,51,0.55)] px-4 py-3 items-center justify-between gap-3"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 bg-[#27a8ec] text-[#0d2433] inline-flex items-center justify-center shrink-0 font-extrabold text-sm tabular-nums">
@@ -658,7 +877,10 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <a
-              href={buildWhatsAppOrderUrl(cart)}
+              href={buildWhatsAppOrderUrl(cart, {
+                deliveryZoneId: preferredZoneId,
+                deliveryWindowId: preferredWindowId,
+              })}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Send basket directly on WhatsApp"
@@ -668,7 +890,7 @@ export default function App() {
             </a>
             <button
               type="button"
-              onClick={() => setCartOpen(true)}
+              onClick={openCart}
               data-testid="floating-checkout-btn"
               className="btn-shine inline-flex items-center gap-1.5 bg-[#27a8ec] hover:bg-white text-[#0d2433] text-xs font-extrabold uppercase tracking-wider px-4 py-2.5 cursor-pointer transition-colors"
             >
@@ -676,6 +898,43 @@ export default function App() {
               <span>Checkout</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Sleek Mobile Sticky Bottom Action Bar: Cart + WhatsApp (<=52px high) */}
+      {!cartOpen && (
+        <div
+          data-testid="mobile-bottom-bar"
+          className="md:hidden print-hide fixed bottom-0 inset-x-0 z-[55] bg-[#0d2433] text-white border-t border-[#27a8ec]/40 px-3 py-2 flex items-center gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          <button
+            type="button"
+            onClick={openCart}
+            data-testid="mobile-bar-cart-btn"
+            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] text-xs font-extrabold tracking-wide px-3 py-2 cursor-pointer transition-colors"
+          >
+            <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="truncate tabular-nums">
+              {itemCount > 0 ? `Cart (${itemCount}) · KES ${cartSummary.subtotalKes}` : 'View Cart'}
+            </span>
+          </button>
+          <a
+            href={
+              itemCount > 0
+                ? buildWhatsAppOrderUrl(cart, {
+                    deliveryZoneId: preferredZoneId,
+                    deliveryWindowId: preferredWindowId,
+                  })
+                : 'https://wa.me/254713833814'
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="mobile-bar-whatsapp-link"
+            className="shrink-0 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold px-3.5 py-2 transition-colors"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>WhatsApp Order</span>
+          </a>
         </div>
       )}
 
@@ -706,7 +965,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setCartToast(null);
-                setCartOpen(true);
+                openCart();
               }}
               className="px-2.5 py-1.5 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
             >

@@ -36,7 +36,7 @@ interface HeaderProps {
 }
 
 const QUICK_PAGES: Array<{ label: string; subtitle: string; page: PageRoute }> = [
-  { label: 'Shop Dairy Packs', subtitle: 'Relish Yoghurts, UHT & Wholesale', page: 'shop' },
+  { label: 'Shop Dairy Packs', subtitle: 'Relish Yoghurts, 90-Day Milk & Wholesale', page: 'shop' },
   { label: 'Farmer Services', subtitle: 'LIMDA Feeds, AI & Vet Extension', page: 'farmer-services' },
   { label: 'Certifications', subtitle: 'KEBS & Kenya Dairy Board Standards', page: 'certifications' },
   { label: 'Photo Gallery', subtitle: 'CSR, Processing Plant & Farms', page: 'gallery' },
@@ -201,17 +201,17 @@ export function Header({
   const navPillClass = (isActive: boolean) =>
     `whitespace-nowrap shrink-0 rounded-lg px-1.5 xl:px-3 py-1.5 text-[11.5px] xl:text-[13px] font-semibold transition-all duration-200 active:scale-[0.97] ${
       isActive
-        ? 'bg-[#0d2433] text-white shadow-xs'
-        : 'text-[#0d2433] hover:bg-white/85 hover:text-[#0a74b5]'
+        ? 'bg-[#27a8ec] text-[#0d2433] shadow-xs font-bold'
+        : 'text-white/90 hover:bg-white/15 hover:text-white'
     }`;
 
   return (
     <header
       ref={headerRef}
-      className={`safe-header sticky top-0 z-40 text-[#0d2433] border-b border-[#0a74b5]/18 transition-all duration-200 animate-header-in ${
+      className={`safe-header sticky top-0 z-40 text-white border-b border-white/20 transition-all duration-200 animate-header-in ${
         isScrolled
-          ? 'bg-[#8fd5f7]/92 backdrop-blur-md shadow-[0_12px_32px_-14px_rgba(13,36,51,0.26)]'
-          : 'bg-gradient-to-r from-[#8fd5f7] via-[#a3defa] to-[#8fd5f7] shadow-[0_8px_28px_-14px_rgba(13,36,51,0.16)]'
+          ? 'bg-[#072a44]/95 backdrop-blur-md shadow-[0_12px_32px_-14px_rgba(5,22,36,0.6)]'
+          : 'bg-[#072a44]/85 backdrop-blur-md shadow-[0_8px_28px_-14px_rgba(5,22,36,0.4)]'
       }`}
     >
       {/* Interactive scroll progress indicator */}
@@ -223,7 +223,7 @@ export function Header({
       />
 
       <div className="site-container">
-        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-3 gap-y-1 py-2 lg:h-[78px] lg:py-0">
+        <div className="flex flex-nowrap md:flex-wrap lg:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-3 gap-y-1 py-1.5 sm:py-2 lg:h-[74px] lg:py-0">
           {/* Left: Clean Cooperative Logo */}
           <a
             href="#home"
@@ -244,9 +244,9 @@ export function Header({
             data-testid="primary-nav"
             className={`${
               mobileMenuOpen
-                ? 'grid grid-cols-2 gap-1.5 w-full pt-2.5 pb-2 border-t border-[#0a74b5]/15'
-                : 'hidden md:flex md:items-center md:justify-between md:w-full lg:w-auto lg:justify-center lg:gap-0.5 xl:gap-1 lg:bg-white/45 lg:backdrop-blur-sm lg:border lg:border-white/75 lg:rounded-xl lg:p-1'
-            } order-3 lg:order-2 max-h-[70dvh] md:max-h-none overflow-y-auto md:overflow-visible`}
+                ? 'grid grid-cols-2 gap-1.5 absolute left-0 right-0 top-full z-50 bg-[#072a44]/98 backdrop-blur-xl px-4 pt-3 pb-4 border-t border-white/15 shadow-[0_24px_54px_-14px_rgba(5,22,36,0.6)]'
+                : 'hidden md:flex md:items-center md:justify-between md:w-full lg:w-auto lg:justify-center lg:gap-0.5 xl:gap-1 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-1'
+            } order-3 lg:order-2 max-h-[75dvh] md:max-h-none overflow-y-auto md:overflow-visible`}
           >
             <a
               href="#home"
@@ -263,8 +263,8 @@ export function Header({
             <div
               className={`relative inline-flex items-center justify-between md:justify-start shrink-0 rounded-lg transition-all duration-200 ${
                 activePage === 'about'
-                  ? 'bg-[#0d2433] text-white shadow-xs'
-                  : 'text-[#0d2433] hover:bg-white/85 hover:text-[#0a74b5]'
+                  ? 'bg-[#27a8ec] text-[#0d2433] shadow-xs font-bold'
+                  : 'text-white/90 hover:bg-white/15 hover:text-white'
               }`}
               onMouseEnter={() => {
                 if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
@@ -323,7 +323,7 @@ export function Header({
                   role="menu"
                   aria-label="About us sections"
                 >
-                  <div className="bg-white/98 backdrop-blur-xl rounded-2xl shadow-[0_24px_54px_-14px_rgba(13,36,51,0.24)] border border-[#c3e8fb] p-2 overflow-hidden">
+                  <div className="bg-white/98 backdrop-blur-xl rounded-2xl shadow-[0_24px_54px_-14px_rgba(13,36,51,0.24)] border border-[#c3e8fb] p-2 overflow-hidden text-[#0d2433]">
                     <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
                       Inside Limuru Dairy
                     </div>
@@ -373,8 +373,8 @@ export function Header({
             <div
               className={`relative inline-flex items-center justify-between md:justify-start shrink-0 rounded-lg transition-all duration-200 ${
                 activePage === 'shop'
-                  ? 'bg-[#0d2433] text-white shadow-xs'
-                  : 'text-[#0d2433] hover:bg-white/85 hover:text-[#0a74b5]'
+                  ? 'bg-[#27a8ec] text-[#0d2433] shadow-xs font-bold'
+                  : 'text-white/90 hover:bg-white/15 hover:text-white'
               }`}
               onMouseEnter={() => {
                 if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
@@ -434,7 +434,7 @@ export function Header({
                   role="menu"
                   aria-label="Quick shop by flavour"
                 >
-                  <div className="bg-white/98 backdrop-blur-xl rounded-2xl shadow-[0_26px_60px_-14px_rgba(13,36,51,0.26)] border border-[#c3e8fb] p-3 overflow-hidden space-y-2">
+                  <div className="bg-white/98 backdrop-blur-xl rounded-2xl shadow-[0_26px_60px_-14px_rgba(13,36,51,0.26)] border border-[#c3e8fb] p-3 overflow-hidden space-y-2 text-[#0d2433]">
                     <div className="flex items-center justify-between gap-2 px-2 pt-0.5">
                       <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0a74b5] whitespace-nowrap">
                         Signature 500ml &amp; Family Packs
@@ -553,7 +553,7 @@ export function Header({
           </nav>
 
           {/* Right: Interactive Search Toggle, Profile, Cart & Mobile Toggle */}
-          <div className="order-2 lg:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="header-search-toggle"
@@ -566,10 +566,10 @@ export function Header({
               aria-expanded={searchOpen}
               aria-label="Search dairy products and pages"
               title="Quick Search (Press /)"
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold border transition-all cursor-pointer min-h-[40px] ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-2 text-xs font-bold border transition-all cursor-pointer min-h-[38px] sm:min-h-[40px] ${
                 searchOpen
-                  ? 'bg-[#0d2433] text-white border-[#0d2433]'
-                  : 'bg-white/85 hover:bg-white text-[#0d2433] border-[#0a74b5]/30 hover:border-[#0a74b5]'
+                  ? 'bg-[#27a8ec] text-[#0d2433] border-[#27a8ec]'
+                  : 'bg-white/12 hover:bg-white/20 text-white border-white/25 hover:border-white/40'
               }`}
             >
               <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -589,10 +589,10 @@ export function Header({
                     : 'Sign in or view My Orders'
                 }
                 title={authUser ? `Signed in: ${authUser.email}` : 'Sign in via Email & My Orders'}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white/85 hover:bg-white text-[#0d2433] px-2.5 sm:px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] border border-[#0a74b5]/30 hover:border-[#0a74b5] transition-all cursor-pointer min-h-[40px]"
+                className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white px-2 sm:px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] border border-white/25 hover:border-white/40 transition-all cursor-pointer min-h-[38px] sm:min-h-[40px]"
               >
                 <span className="relative inline-flex items-center">
-                  <User className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
+                  <User className="w-4 h-4 text-[#8fd5f7]" aria-hidden="true" />
                   {authUser && (
                     <span
                       data-testid="header-auth-dot"
@@ -607,7 +607,7 @@ export function Header({
                 {orderCount > 0 && (
                   <span
                     data-testid="header-order-count"
-                    className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded bg-[#0d2433] text-white text-[10px] font-black tabular-nums"
+                    className="inline-flex items-center justify-center min-w-[18px] sm:min-w-[20px] h-[18px] sm:h-[20px] px-1 rounded bg-[#27a8ec] text-[#0d2433] text-[10px] font-black tabular-nums"
                   >
                     {orderCount}
                   </span>
@@ -620,9 +620,9 @@ export function Header({
               type="button"
               onClick={onOpenCart}
               aria-label={`Open shopping cart with ${cartCount} items`}
-              className="btn-shine inline-flex items-center gap-1.5 sm:gap-2 rounded-lg bg-[#0d2433] hover:bg-[#0a74b5] text-white px-2.5 xl:px-3.5 py-2 text-xs font-bold uppercase tracking-[0.1em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[40px]"
+              className="btn-shine inline-flex items-center gap-1 sm:gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] px-2 sm:px-2.5 xl:px-3.5 py-2 text-xs font-bold uppercase tracking-[0.1em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[38px] sm:min-h-[40px]"
             >
-              <ShoppingBag className="w-4 h-4 text-[#8fd5f7]" aria-hidden="true" />
+              <ShoppingBag className="w-4 h-4 text-[#0d2433]" aria-hidden="true" />
               <span className="hidden sm:inline lg:hidden xl:inline tabular-nums">
                 {cartCount > 0 && cartSubtotalKes > 0
                   ? `KES ${cartSubtotalKes}`
@@ -631,7 +631,7 @@ export function Header({
               <span
                 key={cartPulseKey}
                 data-testid="cart-count"
-                className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded bg-[#27a8ec] text-[#0d2433] text-[11px] font-extrabold tabular-nums ${
+                className={`inline-flex items-center justify-center min-w-[20px] sm:min-w-[22px] h-[20px] sm:h-[22px] px-1 sm:px-1.5 rounded bg-[#0d2433] text-white text-[11px] font-extrabold tabular-nums ${
                   cartPulseKey > 0 ? 'animate-cart-pop' : ''
                 }`}
               >
@@ -651,7 +651,7 @@ export function Header({
                 setShopMenuOpen(false);
                 setSearchOpen(false);
               }}
-              className="md:hidden inline-flex items-center justify-center rounded-lg bg-white/85 hover:bg-white text-[#0d2433] border border-[#0a74b5]/30 w-10 h-10 cursor-pointer transition-colors"
+              className="md:hidden inline-flex items-center justify-center rounded-lg bg-white/12 hover:bg-white/20 text-white border border-white/25 w-9 h-9 sm:w-10 sm:h-10 cursor-pointer transition-colors"
             >
               {mobileMenuOpen ? (
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -667,7 +667,7 @@ export function Header({
       {searchOpen && (
         <div
           data-testid="header-search-panel"
-          className="animate-dropdown-in bg-white/98 backdrop-blur-xl border-t border-[#c3e8fb] shadow-[0_24px_60px_-16px_rgba(13,36,51,0.28)]"
+          className="animate-dropdown-in absolute left-0 right-0 top-full z-50 bg-white/98 backdrop-blur-xl border-t border-b border-[#c3e8fb] shadow-[0_24px_60px_-16px_rgba(13,36,51,0.28)] max-h-[80dvh] overflow-y-auto"
         >
           <div className="site-container py-4 space-y-3">
             <div className="relative flex items-center">
@@ -770,7 +770,7 @@ export function Header({
       {/* Tablet/Phone About Us Section Sub-Row (<1024px) */}
       {aboutMenuOpen && (
         <div
-          className="lg:hidden bg-white border-t border-[#c3e8fb] shadow-lg"
+          className="lg:hidden absolute left-0 right-0 top-full z-50 bg-white border-t border-[#c3e8fb] shadow-lg"
           role="menu"
           aria-label="About us sections"
         >

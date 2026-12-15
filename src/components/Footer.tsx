@@ -1,13 +1,16 @@
 import React from 'react';
-import { Globe, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
-import type { PageRoute } from '../types/dairy';
+import { Globe, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
+import type { ContactTopic, PageRoute } from '../types/dairy';
 import { LimuruDairyLogo } from './BrandMark';
+import type { LegalPolicyTab } from './LegalPolicyModal';
 
 interface FooterProps {
   onNavigate: (page: PageRoute) => void;
+  onOpenContact?: (topic?: ContactTopic) => void;
+  onOpenLegal?: (tab: LegalPolicyTab) => void;
 }
 
-export function Footer({ onNavigate }: FooterProps) {
+export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) {
   return (
     <footer
       id="footer-contact"
@@ -28,7 +31,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href="https://www.facebook.com"
+                  href="https://www.facebook.com/LimuruDairy"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-lg px-3 py-1.5 text-xs font-semibold bg-white border border-[#c3e8fb] hover:bg-[#8fd5f7] transition-colors"
@@ -36,12 +39,12 @@ export function Footer({ onNavigate }: FooterProps) {
                   Facebook
                 </a>
                 <a
-                  href="https://twitter.com"
+                  href="https://x.com/LimuruDairy"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-lg px-3 py-1.5 text-xs font-semibold bg-white border border-[#c3e8fb] hover:bg-[#8fd5f7] transition-colors"
                 >
-                  Twitter
+                  X (Twitter)
                 </a>
                 <a
                   href="https://wa.me/254713833814"
@@ -73,7 +76,7 @@ export function Footer({ onNavigate }: FooterProps) {
             <ul className="space-y-2.5 text-sm">
               <li>
                 <a
-                  href="#home"
+                  href="/"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('home');
@@ -85,7 +88,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#about"
+                  href="/about"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('about');
@@ -97,7 +100,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#farmer-services"
+                  href="/farmer-services"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('farmer-services');
@@ -109,7 +112,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#certifications"
+                  href="/certifications"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('certifications');
@@ -121,7 +124,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#shop"
+                  href="/shop"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('shop');
@@ -133,7 +136,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#gallery"
+                  href="/gallery"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('gallery');
@@ -145,7 +148,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#media"
+                  href="/media"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('media');
@@ -157,7 +160,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="#admin"
+                  href="/admin"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate('admin');
@@ -185,6 +188,15 @@ export function Footer({ onNavigate }: FooterProps) {
                 </div>
               </div>
             </address>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => onNavigate('farmer-services')}
+                className="text-xs font-bold text-[#0a74b5] hover:text-[#0d2433] underline underline-offset-4 cursor-pointer"
+              >
+                Find Nearest Collection Centre &amp; Stockist →
+              </button>
+            </div>
           </div>
 
           {/* Column 4: Direct Contact */}
@@ -235,19 +247,62 @@ export function Footer({ onNavigate }: FooterProps) {
                 </a>
               </li>
             </ul>
+            {onOpenContact && (
+              <button
+                type="button"
+                data-testid="footer-open-contact-btn"
+                onClick={() => onOpenContact('stockist-application')}
+                className="mt-4 inline-flex items-center gap-1.5 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-[11px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5 text-[#8fd5f7]" aria-hidden="true" />
+                <span>Send Message / Stockist Inquiry</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="bg-[#8fd5f7] border-t border-[#27a8ec]/30 pt-4 safe-footer-bottom">
-        <div className="site-container flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-medium text-[#0d2433]">
+        <div className="site-container flex flex-col md:flex-row items-center justify-between gap-3 text-xs font-medium text-[#0d2433]">
           <span>
             © {new Date().getFullYear()} Limuru Dairy Farmers’ Co-operative Society
             Ltd. All rights reserved.
           </span>
-          <span>Together for quality, growth &amp; sustainability</span>
+          <div className="flex flex-wrap items-center justify-center gap-4 font-bold">
+            {onOpenLegal ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="footer-legal-privacy"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Privacy Policy (DPA 2019)
+                </button>
+                <button
+                  type="button"
+                  data-testid="footer-legal-terms"
+                  onClick={() => onOpenLegal('terms')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Terms &amp; Conditions
+                </button>
+                <button
+                  type="button"
+                  data-testid="footer-legal-returns"
+                  onClick={() => onOpenLegal('returns')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Cold-Chain Returns
+                </button>
+              </>
+            ) : (
+              <span>Together for quality, growth &amp; sustainability</span>
+            )}
+          </div>
         </div>
       </div>
     </footer>
   );
 }
+

@@ -288,3 +288,68 @@ test('createOrderReceipt stores sanitized customerEmail on confirmed orders', ()
   );
   assert.equal(receipt.customerEmail, 'wanjiku@example.com');
 });
+
+import {
+  HIGGSFIELD_TOUR_SCENES,
+  extractSafeHiggsfieldVideoUrl,
+  resolveSafeHiggsfieldRequest,
+} from './higgsfield';
+
+test('resolveSafeHiggsfieldRequest enforces curated scene and motion allowlists', () => {
+  for (const tourScene of HIGGSFIELD_TOUR_SCENES) {
+    const tourCheck = resolveSafeHiggsfieldRequest({
+      sceneId: tourScene.id,
+      motionId: tourScene.defaultMotionId,
+      publicOrigin: 'https://limurudairy.example.com',
+    });
+    assert.equal(tourCheck.ok, true);
+  }
+  const valid = resolveSafeHiggsfieldRequest({
+    sceneId: 'esl-pasteurization',
+    motionId: 'dolly-in',
+    publicOrigin: 'https://limurudairy.example.com',
+  });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(
+      valid.imageUrl,
+      'https://limurudairy.example.com/assets/aistudio/IMG_5759_37aab0de.webp'
+    );
+  }
+
+  const badScene = resolveSafeHiggsfieldRequest({
+    sceneId: 'http://169.254.169.254/latest/meta-data',
+    motionId: 'dolly-in',
+    publicOrigin: 'https://limurudairy.example.com',
+  });
+  assert.equal(badScene.ok, false);
+
+  const badMotion = resolveSafeHiggsfieldRequest({
+    sceneId: 'esl-pasteurization',
+    motionId: 'arbitrary-motion',
+    publicOrigin: 'https://limurudairy.example.com',
+  });
+  assert.equal(badMotion.ok, false);
+});
+
+test('extractSafeHiggsfieldVideoUrl permits only HTTPS trusted Higgsfield CDN hosts', () => {
+  assert.equal(
+    extractSafeHiggsfieldVideoUrl({
+      video: { url: 'https://storage.higgsfield.ai/outputs/clip-123.mp4' },
+    }),
+    'https://storage.higgsfield.ai/outputs/clip-123.mp4'
+  );
+  assert.equal(
+    extractSafeHiggsfieldVideoUrl({
+      video: { url: 'javascript:alert(1)' },
+    }),
+    null
+  );
+  assert.equal(
+    extractSafeHiggsfieldVideoUrl({
+      video: { url: 'https://evil-domain.example/payload.mp4' },
+    }),
+    null
+  );
+});
+

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import compression from 'compression';
 import type {
   BulkQuoteLineInput,
   BulkQuoteRequest,
@@ -65,6 +66,11 @@ import {
   sendOrderConfirmationEmail,
   sendVerificationOtpEmail,
 } from './src/utils/mailer.ts';
+import {
+  extractSafeHiggsfieldVideoUrl,
+  resolveHiggsfieldConfig,
+  resolveSafeHiggsfieldRequest,
+} from './src/utils/higgsfield.ts';
 
 interface NewsletterSubscriber {
   email: string;
@@ -307,6 +313,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.set('etag', false);
+app.use(compression({ threshold: 512 }));
 
 // Security headers across all HTTP responses (preserves preview iframe rendering)
 app.use((req, res, next) => {
@@ -343,11 +350,13 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/system/capabilities', (req, res) => {
   const smtp = resolveSmtpConfig();
   const mpesa = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+  const higgsfield = resolveHiggsfieldConfig(process.env);
   return res.json({
     smtpConfigured: smtp.configured,
     mpesaConfigured: mpesa.isConfigured,
     mpesaEnv: mpesa.env,
     firebaseConfigured: true,
+    higgsfieldConfigured: higgsfield.isConfigured,
   });
 });
 
@@ -544,7 +553,7 @@ app.post(
 );
 
 // Return orders linked to the authenticated email session
-app.get('/api/orders/my', enforceRateLimit(lookupLimiter), async (req, res) => {
+app.get(['/api/orders/my', '/api/orders/mine'], enforceRateLimit(lookupLimiter), async (req, res) => {
   const sessionUser = extractAuthenticatedUser(req);
   if (!sessionUser) {
     return res.status(401).json({ error: 'Sign in required to view your order history.' });
@@ -1547,6 +1556,179 @@ app.patch(
   }
 );
 
+// Higgsfield AI Cinema Studio image-to-video animation proxy (server-side API key boundary)
+app.post(
+  '/api/creative/higgsfield/animate',
+  enforceRateLimit(writeLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    try {
+      if (!verifyMutationOrigin(req)) {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
+
+      const body = req.body as { sceneId?: unknown; motionId?: unknown };
+      const rawAppUrl = (process.env.APP_URL ?? '').trim();
+      const publicOrigin =
+        (rawAppUrl.startsWith('http://') || rawAppUrl.startsWith('https://')
+          ? rawAppUrl
+          : '') ||
+        getRequestPublicOrigin(req) ||
+        `http://localhost:${PORT}`;
+
+      const resolved = resolveSafeHiggsfieldRequest({
+        sceneId: body.sceneId,
+        motionId: body.motionId,
+        publicOrigin,
+      });
+      if (!resolved.ok) {
+        return res.status(400).json({ error: resolved.error });
+      }
+
+      const hfConfig = resolveHiggsfieldConfig(process.env);
+      if (!hfConfig.isConfigured) {
+        return res.status(503).json({
+          configured: false,
+          mode: 'gpu-cinema-studio',
+          error:
+            'Higgsfield AI cloud rendering requires HIGGSFIELD_API_KEY and HIGGSFIELD_API_SECRET in server secrets. Playing interactive Cinema Studio GPU motion preview.',
+        });
+      }
+
+      const idempotencyKey = crypto.randomUUID();
+      const upstreamRes = await fetch(
+        `${hfConfig.baseUrl}/wan/v2.7/image-to-video`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Key ${hfConfig.apiKey}:${hfConfig.apiSecret}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': idempotencyKey,
+          },
+          body: JSON.stringify({
+            image_url: resolved.imageUrl,
+            prompt: resolved.prompt,
+            duration: 5,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+
+      const data = (await upstreamRes.json().catch(() => ({}))) as {
+        request_id?: unknown;
+        status?: unknown;
+        detail?: unknown;
+        error?: unknown;
+      };
+
+      if (!upstreamRes.ok) {
+        const message =
+          typeof data.detail === 'string'
+            ? data.detail
+            : typeof data.error === 'string'
+            ? data.error
+            : 'Unable to submit animation request to Higgsfield AI.';
+        return res.status(502).json({
+          configured: true,
+          mode: 'higgsfield-api',
+          error: sanitizeTextInput(message, 200),
+        });
+      }
+
+      const requestId =
+        typeof data.request_id === 'string' ? data.request_id.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{8,80}$/.test(requestId)) {
+        return res.status(502).json({
+          configured: true,
+          error: 'Unexpected response format from Higgsfield AI service.',
+        });
+      }
+
+      return res.status(202).json({
+        ok: true,
+        configured: true,
+        mode: 'higgsfield-api',
+        requestId,
+        status: typeof data.status === 'string' ? data.status : 'queued',
+        sceneId: resolved.scene.id,
+        motionId: resolved.motion.id,
+      });
+    } catch {
+      return res.status(502).json({
+        configured: true,
+        error: 'Higgsfield AI render request timed out. Please try again.',
+      });
+    }
+  }
+);
+
+app.get(
+  '/api/creative/higgsfield/status/:requestId',
+  enforceRateLimit(lookupLimiter),
+  async (req, res) => {
+    try {
+      const requestId = String(req.params.requestId || '').trim();
+      if (!/^[a-zA-Z0-9_-]{8,80}$/.test(requestId)) {
+        return res.status(400).json({ error: 'Invalid animation request ID.' });
+      }
+
+      const hfConfig = resolveHiggsfieldConfig(process.env);
+      if (!hfConfig.isConfigured) {
+        return res.status(503).json({
+          configured: false,
+          error: 'Higgsfield AI credentials are not configured on the server.',
+        });
+      }
+
+      const upstreamRes = await fetch(
+        `${hfConfig.baseUrl}/requests/${encodeURIComponent(requestId)}/status`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Key ${hfConfig.apiKey}:${hfConfig.apiSecret}`,
+          },
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+
+      if (!upstreamRes.ok) {
+        return res.status(502).json({
+          error: 'Unable to retrieve animation status from Higgsfield AI.',
+        });
+      }
+
+      const payload = (await upstreamRes.json().catch(() => ({}))) as {
+        status?: unknown;
+      };
+      const rawStatus =
+        typeof payload.status === 'string' ? payload.status.toLowerCase() : 'queued';
+      const normalizedStatus =
+        rawStatus === 'completed' ||
+        rawStatus === 'failed' ||
+        rawStatus === 'nsfw' ||
+        rawStatus === 'in_progress'
+          ? rawStatus
+          : 'queued';
+
+      const videoUrl =
+        normalizedStatus === 'completed'
+          ? extractSafeHiggsfieldVideoUrl(payload)
+          : null;
+
+      return res.json({
+        ok: true,
+        requestId,
+        status: normalizedStatus,
+        videoUrl,
+      });
+    } catch {
+      return res.status(502).json({
+        error: 'Unable to check Higgsfield AI animation status right now.',
+      });
+    }
+  }
+);
+
 // Unknown API routes return clean JSON 404
 app.use('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
@@ -1572,14 +1754,38 @@ if (process.env.VERCEL) {
   (async () => {
     if (isProd) {
       const distDir = path.resolve(process.cwd(), 'dist');
-      app.use(express.static(distDir, { dotfiles: 'deny', index: 'index.html' }));
+      app.use(
+        express.static(distDir, {
+          dotfiles: 'deny',
+          index: 'index.html',
+          maxAge: '7d',
+          setHeaders(res, filePath) {
+            if (filePath.endsWith(`${path.sep}index.html`) || filePath.endsWith('.json')) {
+              res.setHeader('Cache-Control', 'no-cache');
+            } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+            }
+          },
+        })
+      );
       app.get('*', (req, res) => {
         if (isSensitiveHiddenPath(req.path)) {
           return res.status(404).end();
         }
+        res.setHeader('Cache-Control', 'no-cache');
         return res.sendFile(path.join(distDir, 'index.html'));
       });
     } else {
+      app.use(
+        '/assets',
+        express.static(path.resolve(process.cwd(), 'public/assets'), {
+          dotfiles: 'deny',
+          maxAge: '1h',
+          setHeaders(res) {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          },
+        })
+      );
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: { middlewareMode: true },
