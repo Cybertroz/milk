@@ -432,7 +432,7 @@ export function HomePage({
         initial={prefersReducedMotion ? false : { opacity: 0, y: 24, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
-        className="relative z-30 max-w-3xl mx-auto px-4 mt-4 sm:mt-5 lg:-mt-8 mb-6"
+        className="relative z-30 max-w-3xl mx-auto px-4 mt-4 sm:mt-5 lg:-mt-7 xl:-mt-8 mb-6"
       >
         <motion.div
           animate={prefersReducedMotion ? undefined : { y: [0, -4, 0] }}
@@ -590,7 +590,7 @@ export function HomePage({
 
             {/* 5 Signature Flavour Cards with Pack Size Selector & Descriptors */}
             <motion.div
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
+              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5"
               variants={SIGNATURE_GRID_VARIANTS}
               initial={prefersReducedMotion ? false : 'hidden'}
               whileInView="visible"

@@ -175,7 +175,7 @@ export function HeroShowcase({
   }, [selectedBottleId]);
 
   const videoSrc = resolveAssetUrl(
-    '/assets/aistudio/gemini_generated_video_eae4d7b9_fae58a50.mp4'
+    '/assets/aistudio/gemini_generated_video_b8967bfc_b8792532.mp4'
   );
   const posterSrc = resolveAssetUrl('/assets/aistudio/hero_lineup_poster.webp');
 
@@ -666,47 +666,49 @@ export function HeroShowcase({
       className="relative overflow-hidden isolate w-full bg-[#072a44]"
       aria-label="Limuru Fresh and Relish Dairy Showcase Video"
     >
-      {/* Responsive 100%-Fit 16:9 Video Stage with Instant WebP Poster & Interactive Milk Splash Layer */}
-      <div
-        ref={stageRef}
-        data-testid="hero-video-stage"
-        onPointerDown={handleStageBottlePointerDown}
-        className="relative w-full aspect-video max-h-[calc(100svh-64px)] overflow-hidden bg-[#c5dfec] cursor-pointer select-none"
-      >
-        {/* Instant-paint opening-frame poster for fast mobile first render */}
-        <img
-          src={posterSrc}
-          width={1280}
-          height={720}
-          alt=""
-          aria-hidden="true"
-          fetchPriority="high"
-          decoding="sync"
-          className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_56%] transition-opacity duration-300 ${
-            videoReady ? 'opacity-0' : 'opacity-100'
-          }`}
-        />
+      {/* Outer responsive hero canvas wrapper */}
+      <div className="relative w-full">
+        {/* Responsive 100%-Fit 16:9 Video Stage across Phone, Tablet, Laptop & Desktop */}
+        <div
+          ref={stageRef}
+          data-testid="hero-video-stage"
+          onPointerDown={handleStageBottlePointerDown}
+          className="relative w-full aspect-video sm:max-h-[calc(100svh-112px)] xl:max-h-[calc(100svh-78px)] 2xl:max-h-[calc(100svh-82px)] overflow-hidden bg-[#c5dfec] cursor-pointer select-none"
+        >
+          {/* Instant-paint opening-frame poster for fast mobile first render */}
+          <img
+            src={posterSrc}
+            width={1280}
+            height={720}
+            alt=""
+            aria-hidden="true"
+            fetchPriority="high"
+            decoding="sync"
+            className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_54%] transition-opacity duration-300 ${
+              videoReady ? 'opacity-0' : 'opacity-100'
+            }`}
+          />
 
-        <video
-          ref={videoRef}
-          src={videoSrc}
-          poster={posterSrc}
-          autoPlay={!isPausedByUser}
-          loop
-          muted={isMuted}
-          playsInline
-          disablePictureInPicture
-          preload={saveDataMode ? 'metadata' : 'auto'}
-          onLoadedData={() => setVideoReady(true)}
-          onPlay={() => setIsActuallyPlaying(true)}
-          onPause={() => setIsActuallyPlaying(false)}
-          onVolumeChange={(e) => {
-            const vid = e.currentTarget;
-            setIsMuted(vid.muted || vid.volume === 0);
-          }}
-          aria-label="Interactive showcase video — click or tap any product bottle for a splash preview and quick shop"
-          className="relative w-full h-full object-cover object-[50%_56%] transform-gpu"
-        />
+          <video
+            ref={videoRef}
+            src={videoSrc}
+            poster={posterSrc}
+            autoPlay={!isPausedByUser}
+            loop
+            muted={isMuted}
+            playsInline
+            disablePictureInPicture
+            preload={saveDataMode ? 'metadata' : 'auto'}
+            onLoadedData={() => setVideoReady(true)}
+            onPlay={() => setIsActuallyPlaying(true)}
+            onPause={() => setIsActuallyPlaying(false)}
+            onVolumeChange={(e) => {
+              const vid = e.currentTarget;
+              setIsMuted(vid.muted || vid.volume === 0);
+            }}
+            aria-label="Interactive showcase video — click or tap any product bottle for a splash preview and quick shop"
+            className="relative w-full h-full object-cover object-[50%_54%] transform-gpu"
+          />
 
         {/* High-DPI Milk Splash Particle Canvas Overlay */}
         <canvas
@@ -738,71 +740,10 @@ export function HeroShowcase({
           }}
         />
 
-        {/* Selected Bottle Splash Quick-Shop Card */}
-        {selectedProduct && (
-          <div
-            data-testid="hero-bottle-quick-card"
-            className="absolute top-3 left-3 sm:top-4 sm:left-4 lg:top-auto lg:bottom-28 lg:left-6 z-20 max-w-[270px] sm:max-w-xs rounded-2xl bg-[#0d2433]/92 backdrop-blur-md border border-white/25 p-3 shadow-[0_18px_42px_rgba(0,0,0,0.45)] text-white flex items-center gap-3"
-          >
-            <div className="w-12 h-14 rounded-xl bg-white p-1 shrink-0 overflow-hidden">
-              <ResilientImage
-                src={selectedProduct.image}
-                alt={selectedProduct.name}
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-bold text-[#8fd5f7] truncate">
-                {selectedProduct.brand} · {selectedProduct.size}
-              </div>
-              <div className="text-xs sm:text-sm font-extrabold text-white truncate">
-                {selectedProduct.flavourLabel} · KES {selectedProduct.priceKes}
-              </div>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                {onOrderProduct && (
-                  <button
-                    type="button"
-                    data-testid="hero-bottle-add-btn"
-                    onClick={(e) =>
-                      handleQuickAddSelected(selectedProduct, e.currentTarget)
-                    }
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 min-h-[34px] text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
-                      addedBottleId === selectedProduct.id
-                        ? 'bg-[#16a34a] text-white'
-                        : 'bg-[#27a8ec] hover:bg-white text-[#0d2433]'
-                    }`}
-                  >
-                    <ShoppingBag className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>{addedBottleId === selectedProduct.id ? 'Added ✓' : 'Add'}</span>
-                  </button>
-                )}
-                {onQuickView && (
-                  <button
-                    type="button"
-                    onClick={() => onQuickView(selectedProduct)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold text-white cursor-pointer transition-colors"
-                  >
-                    <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>View</span>
-                  </button>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedBottleId(null)}
-              aria-label="Close bottle preview"
-              className="self-start w-7 h-7 rounded-full bg-white/15 hover:bg-white/30 text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        )}
-
-        {/* Desktop Interactive Bottle Selector Dock (Triggers Milk Splash on Stage) */}
+        {/* Desktop & Laptop Interactive Bottle Selector Dock (Triggers Milk Splash on Stage) */}
         <div
           data-testid="hero-bottle-dock"
-          className="hidden lg:flex items-center gap-1.5 absolute bottom-14 left-6 z-20 rounded-2xl bg-[#0d2433]/85 border border-white/25 backdrop-blur-md p-1.5 shadow-xl"
+          className="hidden lg:flex items-center gap-1.5 absolute lg:bottom-12 lg:left-4 xl:bottom-14 xl:left-6 2xl:bottom-16 2xl:left-8 z-20 rounded-2xl bg-[#0d2433]/85 border border-white/25 backdrop-blur-md p-1.5 shadow-xl"
           role="group"
           aria-label="Interactive showcase bottles — click for milk splash and quick order"
         >
@@ -837,11 +778,11 @@ export function HeroShowcase({
         </div>
 
         {/* Accessible Right-Side Hero Action & Media Controls (44px+ touch targets, zero overlap) */}
-        <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 lg:bottom-14 lg:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
+        <div className="absolute bottom-2.5 right-2.5 sm:bottom-3.5 sm:right-4 lg:bottom-12 lg:right-4 xl:bottom-14 xl:right-6 2xl:bottom-16 2xl:right-8 z-20 flex items-center gap-1.5 sm:gap-2.5">
           <button
             type="button"
             onClick={handleScrollToCatalog}
-            className="hidden lg:inline-flex btn-shine items-center gap-2 rounded-full bg-[#27a8ec] hover:bg-white text-[#0d2433] font-extrabold px-5 py-3 min-h-[44px] text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform hover:scale-[1.03] cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="hidden lg:inline-flex btn-shine items-center gap-2 rounded-full bg-[#27a8ec] hover:bg-white text-[#0d2433] font-extrabold px-4 xl:px-5 py-2.5 xl:py-3 min-h-[44px] text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform hover:scale-[1.03] cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <span>Explore Fresh Catalog</span>
             <ArrowDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -854,7 +795,7 @@ export function HeroShowcase({
             aria-pressed={!isMuted}
             aria-label={isMuted ? 'Unmute showcase video sound' : 'Mute showcase video sound'}
             title={isMuted ? 'Turn sound on' : 'Mute sound'}
-            className={`inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-3 sm:px-3.5 rounded-full border backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
+            className={`inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-0 sm:px-3.5 rounded-full border backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
               isMuted
                 ? 'bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border-white/30'
                 : 'bg-[#27a8ec] hover:bg-white text-[#0d2433] border-white/60'
@@ -865,7 +806,7 @@ export function HeroShowcase({
             ) : (
               <Volume2 className="w-4 h-4 text-[#0d2433] shrink-0" aria-hidden="true" />
             )}
-            <span className="text-[11px] font-bold uppercase tracking-wider">
+            <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider">
               {isMuted ? 'Sound Off' : 'Sound On'}
             </span>
           </button>
@@ -876,7 +817,7 @@ export function HeroShowcase({
             onClick={handleTogglePlayback}
             aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
             title={isActuallyPlaying ? 'Pause video' : 'Play video'}
-            className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-3 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
+            className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-0 sm:px-3.5 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
           >
             {isActuallyPlaying ? (
               <Pause className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
@@ -889,6 +830,68 @@ export function HeroShowcase({
           </button>
         </div>
       </div>
+
+      {/* Selected Bottle Quick-Shop Card: flows below video on phones (<640px), floats cleanly on tablet/laptop/desktop */}
+      {selectedProduct && (
+        <div
+          data-testid="hero-bottle-quick-card"
+          className="relative mx-3 my-2.5 sm:m-0 sm:absolute sm:bottom-3.5 sm:left-4 lg:bottom-28 lg:left-4 xl:bottom-28 xl:left-6 2xl:bottom-32 2xl:left-8 z-20 sm:max-w-xs rounded-2xl bg-[#0d2433]/92 backdrop-blur-md border border-white/25 p-3 shadow-[0_18px_42px_rgba(0,0,0,0.45)] text-white flex items-center gap-3"
+        >
+          <div className="w-12 h-14 rounded-xl bg-white p-1 shrink-0 overflow-hidden">
+            <ResilientImage
+              src={selectedProduct.image}
+              alt={selectedProduct.name}
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold text-[#8fd5f7] truncate">
+              {selectedProduct.brand} · {selectedProduct.size}
+            </div>
+            <div className="text-xs sm:text-sm font-extrabold text-white truncate">
+              {selectedProduct.flavourLabel} · KES {selectedProduct.priceKes}
+            </div>
+            <div className="mt-1.5 flex items-center gap-1.5">
+              {onOrderProduct && (
+                <button
+                  type="button"
+                  data-testid="hero-bottle-add-btn"
+                  onClick={(e) =>
+                    handleQuickAddSelected(selectedProduct, e.currentTarget)
+                  }
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 min-h-[34px] text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
+                    addedBottleId === selectedProduct.id
+                      ? 'bg-[#16a34a] text-white'
+                      : 'bg-[#27a8ec] hover:bg-white text-[#0d2433]'
+                  }`}
+                >
+                  <ShoppingBag className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{addedBottleId === selectedProduct.id ? 'Added ✓' : 'Add'}</span>
+                </button>
+              )}
+              {onQuickView && (
+                <button
+                  type="button"
+                  onClick={() => onQuickView(selectedProduct)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 min-h-[34px] text-[11px] font-bold text-white cursor-pointer transition-colors"
+                >
+                  <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>View</span>
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedBottleId(null)}
+            aria-label="Close bottle preview"
+            className="self-start w-7 h-7 rounded-full bg-white/15 hover:bg-white/30 text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
 
       {/* Mobile & Tablet Action Bar (<1024px) */}
       <div className="lg:hidden bg-[#072a44] border-t border-white/15 px-3 sm:px-6 py-2.5 sm:py-3">

@@ -556,29 +556,32 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
         ribbonColor="rgba(143, 213, 247, 0.34)"
       />
 
-      {/* 4. Strategic Partnerships Timeline 1962–2025 (White) */}
+      {/* 4. Strategic Partnerships Interactive Timeline 1962–2025 (White) */}
       <section
         id="partnerships"
         data-testid="partnerships-section"
-        className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20"
+        className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-white py-14 sm:py-20 lg:py-24"
       >
-        <div className="site-container space-y-8 sm:space-y-10">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="site-container space-y-10 sm:space-y-12">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#0a74b5]/15 pb-8">
             <div>
-              <div className="text-xs font-semibold tracking-wide text-[#0a74b5]">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#eef8fe] border border-[#c3e8fb] text-xs font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
                 Institutional Alliances · 1962 – 2025
               </div>
-              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1">
+              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-3">
                 Partnerships powering the value chain
               </h2>
-              <p className="text-sm sm:text-base text-[#1b394d] mt-4 max-w-2xl leading-relaxed">
+              <p className="text-base text-[#1b394d] mt-4 max-w-2xl leading-relaxed">
                 From UNICEF’s founding collection gear in 1962 to the 121 Kwh solar
                 array in 2025, every strategic alliance expands milk capacity, lowers
                 farm costs, and uplifts Kiambu dairy households.
               </p>
             </div>
-            <div className="text-xs font-semibold text-[#0a74b5] tabular-nums shrink-0">
-              {visiblePartnerships.length} Recorded Partnerships
+            <div className="flex items-center gap-3 bg-[#f4fafe] border border-[#c3e8fb] px-4 py-3 rounded-2xl shrink-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#0a74b5] animate-pulse" aria-hidden="true" />
+              <span className="text-xs font-extrabold text-[#0d2433] uppercase tracking-wider tabular-nums">
+                {visiblePartnerships.length} Recorded Milestones
+              </span>
             </div>
           </div>
 
@@ -586,7 +589,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
           <div
             role="tablist"
             aria-label="Filter cooperative partnerships by era"
-            className="flex flex-wrap gap-2"
+            className="flex flex-wrap gap-2.5"
           >
             {PARTNERSHIP_ERA_FILTERS.map((era) => {
               const isActive = activeEra === era.id;
@@ -598,10 +601,10 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                   aria-selected={isActive}
                   onClick={() => handleSelectEra(era.id)}
                   data-testid={`partner-filter-${era.id}`}
-                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
+                  className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold tracking-wider uppercase transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
                     isActive
-                      ? 'bg-[#0d2433] text-white border-[#0d2433]'
-                      : 'bg-white text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                      ? 'bg-[#0d2433] text-white shadow-md scale-[1.02]'
+                      : 'bg-[#eef8fe]/80 text-[#0d2433] border border-[#c3e8fb] hover:bg-[#eef8fe] hover:border-[#0a74b5]/40'
                   }`}
                 >
                   {era.label}
@@ -610,47 +613,57 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
             })}
           </div>
 
-          <div className="layout-split-5-7 gap-6 lg:gap-8 items-start">
-            {/* Sticky Interactive Spotlight Panel */}
+          <div className="layout-split-5-7 gap-8 lg:gap-10 items-start">
+            {/* Sticky Interactive Spotlight Panel with Glassmorphism & Accent Glow */}
             {spotlightPartner && (
               <div className="min-[861px]:sticky min-[861px]:top-24">
                 <div
                   data-testid="partnership-spotlight"
-                  className="bg-[#0d2433] text-white p-6 sm:p-8 space-y-5 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.3)]"
+                  className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#072a44] via-[#0d2433] to-[#0a74b5] text-white p-7 sm:p-9 space-y-6 shadow-[0_28px_64px_-20px_rgba(7,42,68,0.45)] border border-white/20"
                 >
-                  <div className="flex items-center justify-between gap-3 text-xs text-[#8fd5f7]">
-                    <span>{spotlightPartner.eraLabel}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{spotlightPartner.focusTag}</span>
+                  <div
+                    aria-hidden="true"
+                    className="absolute -right-10 -bottom-10 text-[140px] font-black text-white/[0.04] pointer-events-none tabular-nums select-none"
+                  >
+                    {spotlightPartner.year}
                   </div>
 
-                  <div>
-                    <div className="text-4xl sm:text-5xl font-extrabold text-[#8fd5f7] tabular-nums leading-none">
+                  <div className="relative z-10 flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-[#8fd5f7] tracking-wider uppercase">
+                      {spotlightPartner.eraLabel}
+                    </span>
+                    <span className="text-xs font-semibold text-[#8fd5f7]/80 truncate">
+                      {spotlightPartner.focusTag}
+                    </span>
+                  </div>
+
+                  <div className="relative z-10">
+                    <div className="text-5xl sm:text-6xl font-black text-[#8fd5f7] tabular-nums tracking-tight">
                       {spotlightPartner.year}
                     </div>
-                    <h3 className="text-xl sm:text-2xl font-bold text-white mt-3 leading-snug">
+                    <h3 className="text-2xl sm:text-3xl font-extrabold text-white mt-2 leading-tight">
                       {spotlightPartner.partner}
                     </h3>
                   </div>
 
-                  <p className="text-sm sm:text-base text-white/85 leading-relaxed">
+                  <p className="relative z-10 text-sm sm:text-base text-white/90 leading-relaxed font-medium">
                     {spotlightPartner.purpose}
                   </p>
 
                   {spotlightPartner.objectives &&
                     spotlightPartner.objectives.length > 0 && (
-                      <div className="pt-4 border-t border-white/15 space-y-2">
-                        <div className="text-xs font-semibold text-[#8fd5f7]">
+                      <div className="relative z-10 pt-4 border-t border-white/15 space-y-3">
+                        <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#8fd5f7]">
                           Key Partnership Objectives
                         </div>
-                        <ul className="space-y-2 text-xs sm:text-sm text-white/85">
+                        <ul className="space-y-2.5 text-xs sm:text-sm text-white/90">
                           {spotlightPartner.objectives.map((obj, oIdx) => (
                             <li key={oIdx} className="flex items-start gap-2.5 leading-relaxed">
                               <span
                                 aria-hidden="true"
-                                className="text-[#8fd5f7] font-bold tabular-nums shrink-0"
+                                className="w-5 h-5 rounded-full bg-[#27a8ec]/20 border border-[#8fd5f7]/40 flex items-center justify-center text-[#8fd5f7] font-black text-[11px] shrink-0 mt-0.5"
                               >
-                                {oIdx + 1}.
+                                {oIdx + 1}
                               </span>
                               <span>{obj}</span>
                             </li>
@@ -659,16 +672,16 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                       </div>
                     )}
 
-                  <div className="pt-4 border-t border-white/15 flex items-center justify-between gap-3">
-                    <span className="text-xs text-white/70 tabular-nums">
-                      Partnership {spotlightIndex + 1} of {visiblePartnerships.length}
+                  <div className="relative z-10 pt-4 border-t border-white/15 flex items-center justify-between gap-3">
+                    <span className="text-xs text-white/70 font-semibold tabular-nums">
+                      Milestone {spotlightIndex + 1} of {visiblePartnerships.length}
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleStepSpotlight(-1)}
                         aria-label="Previous partnership milestone"
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                        className="min-h-[42px] min-w-[42px] rounded-xl inline-flex items-center justify-center bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-colors cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -676,7 +689,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                         type="button"
                         onClick={() => handleStepSpotlight(1)}
                         aria-label="Next partnership milestone"
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-[#27a8ec] hover:bg-[#0a74b5] text-white transition-colors cursor-pointer"
+                        className="min-h-[42px] min-w-[42px] rounded-xl inline-flex items-center justify-center bg-[#27a8ec] hover:bg-white hover:text-[#0d2433] text-white border border-[#27a8ec] transition-colors cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -686,54 +699,68 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
               </div>
             )}
 
-            {/* Complete Interactive Chronological Partner Ledger */}
-            <div className="space-y-3" data-testid="partnerships-ledger">
+            {/* Complete Interactive Chronological Partner Ledger with Timeline Rail */}
+            <div className="relative space-y-4 sm:pl-6" data-testid="partnerships-ledger">
+              <div
+                aria-hidden="true"
+                className="hidden sm:block absolute left-2 top-4 bottom-4 w-0.5 bg-gradient-to-b from-[#0a74b5] via-[#27a8ec] to-[#c3e8fb]"
+              />
+
               {visiblePartnerships.map((item) => {
                 const isSelected = spotlightPartner?.id === item.id;
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedPartnerId(item.id)}
-                    aria-pressed={isSelected}
-                    data-testid={`partner-row-${item.id}`}
-                    className={`w-full text-left p-5 sm:p-6 border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
-                      isSelected
-                        ? 'bg-[#eef8fe] border-[#0a74b5] shadow-[0_14px_34px_-18px_rgba(13,36,51,0.18)]'
-                        : 'bg-[#eef8fe]/55 border-[#c3e8fb] hover:bg-[#eef8fe]'
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
-                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span className="text-xl sm:text-2xl font-extrabold text-[#0a74b5] tabular-nums shrink-0">
-                          {item.year}
+                  <div key={item.id} className="relative">
+                    <span
+                      aria-hidden="true"
+                      className={`hidden sm:block absolute -left-[27px] top-6 w-3.5 h-3.5 rounded-full border-2 transition-all duration-300 ${
+                        isSelected
+                          ? 'bg-[#0a74b5] border-white ring-4 ring-[#27a8ec]/30 scale-125'
+                          : 'bg-white border-[#0a74b5]/40 hover:border-[#0a74b5]'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPartnerId(item.id)}
+                      aria-pressed={isSelected}
+                      data-testid={`partner-row-${item.id}`}
+                      className={`w-full text-left p-6 sm:p-7 rounded-2xl border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
+                        isSelected
+                          ? 'bg-gradient-to-r from-[#eef8fe] to-[#f4fafe] border-[#0a74b5] shadow-[0_18px_45px_-18px_rgba(10,116,181,0.22)] ring-1 ring-[#0a74b5]/20'
+                          : 'bg-[#fafdfd] border-[#c3e8fb]/70 hover:bg-[#eef8fe]/60 hover:border-[#0a74b5]/40'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                          <span className="text-xl sm:text-2xl font-black text-[#0a74b5] tabular-nums tracking-tight">
+                            {item.year}
+                          </span>
+                          <h3 className="text-base sm:text-lg font-bold text-[#0d2433]">
+                            {item.partner}
+                          </h3>
+                        </div>
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full bg-[#eef8fe] border border-[#c3e8fb] text-[11px] font-bold text-[#0a74b5] tracking-wider uppercase">
+                          {item.focusTag}
                         </span>
-                        <h3 className="text-base font-bold text-[#0d2433]">
-                          {item.partner}
-                        </h3>
                       </div>
-                      <span className="text-xs font-medium text-[#1b394d]/75 shrink-0">
-                        {item.focusTag}
-                      </span>
-                    </div>
 
-                    <p className="text-sm text-[#1b394d] mt-2 leading-relaxed">
-                      {item.purpose}
-                    </p>
+                      <p className="text-sm sm:text-base text-[#1b394d] mt-3 leading-relaxed font-normal">
+                        {item.purpose}
+                      </p>
 
-                    {item.objectives && item.objectives.length > 0 && (
-                      <ul className="mt-3 pt-3 border-t border-[#c3e8fb]/60 space-y-1 text-xs sm:text-sm text-[#0d2433]/80">
-                        {item.objectives.map((obj, oIdx) => (
-                          <li key={oIdx} className="flex items-start gap-2 leading-relaxed">
-                            <span aria-hidden="true" className="text-[#0a74b5] font-bold">
-                              •
-                            </span>
-                            <span>{obj}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </button>
+                      {item.objectives && item.objectives.length > 0 && (
+                        <ul className="mt-4 pt-4 border-t border-[#c3e8fb]/60 space-y-2 text-xs sm:text-sm text-[#0d2433]">
+                          {item.objectives.map((obj, oIdx) => (
+                            <li key={oIdx} className="flex items-start gap-2.5 leading-relaxed">
+                              <span aria-hidden="true" className="text-[#0a74b5] font-bold mt-0.5">
+                                •
+                              </span>
+                              <span className="text-[#1b394d]/90">{obj}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </button>
+                  </div>
                 );
               })}
             </div>
