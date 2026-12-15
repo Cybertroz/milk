@@ -7,6 +7,8 @@ import {
   ShoppingBag,
   Sprout,
   Store,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { Product } from '../types/dairy';
@@ -141,6 +143,7 @@ export function HeroShowcase({
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   });
   const [isActuallyPlaying, setIsActuallyPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(true);
   const [saveDataMode] = useState(() => {
     if (typeof navigator === 'undefined') return false;
     const conn = (
@@ -152,6 +155,7 @@ export function HeroShowcase({
   });
   const [selectedBottleId, setSelectedBottleId] = useState<string | null>(null);
   const [addedBottleId, setAddedBottleId] = useState<string | null>(null);
+  const [videoReady, setVideoReady] = useState(false);
   const [reducedRingSpot, setReducedRingSpot] = useState<{
     x: number;
     y: number;
@@ -171,8 +175,9 @@ export function HeroShowcase({
   }, [selectedBottleId]);
 
   const videoSrc = resolveAssetUrl(
-    '/assets/aistudio/gemini_generated_video_21fe816a_8f136794.mp4'
+    '/assets/aistudio/gemini_generated_video_eae4d7b9_fae58a50.mp4'
   );
+  const posterSrc = resolveAssetUrl('/assets/aistudio/hero_lineup_poster.webp');
 
   // Sync high-DPI canvas overlay sizing with hero stage dimensions
   useEffect(() => {
@@ -526,10 +531,21 @@ export function HeroShowcase({
     return () => observer.disconnect();
   }, []);
 
+  // Keep DOM video.muted synced reliably across browsers (required for React <video muted>)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+    if (!isMuted) {
+      video.volume = 1;
+    }
+  }, [isMuted]);
+
   // Synchronize playback cleanly with visibility, page route state, and user preference
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    video.muted = isMuted;
 
     if (!isActive || !isInView || isPausedByUser) {
       video.pause();
@@ -547,7 +563,7 @@ export function HeroShowcase({
           setIsActuallyPlaying(false);
         });
     }
-  }, [isActive, isInView, isPausedByUser]);
+  }, [isActive, isInView, isPausedByUser, isMuted]);
 
   const handleScrollToCatalog = () => {
     const shopSec = document.getElementById('home-shop-section');
@@ -572,6 +588,24 @@ export function HeroShowcase({
       video.pause();
       setIsActuallyPlaying(false);
     }
+  };
+
+  const handleToggleSound = () => {
+    const video = videoRef.current;
+    const nextMuted = !isMuted;
+    if (video) {
+      video.muted = nextMuted;
+      if (!nextMuted) {
+        video.volume = 1;
+        if (video.paused && !isPausedByUser) {
+          video
+            .play()
+            .then(() => setIsActuallyPlaying(true))
+            .catch(() => setIsActuallyPlaying(false));
+        }
+      }
+    }
+    setIsMuted(nextMuted);
   };
 
   const handleStageBottlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -632,27 +666,46 @@ export function HeroShowcase({
       className="relative overflow-hidden isolate w-full bg-[#072a44]"
       aria-label="Limuru Fresh and Relish Dairy Showcase Video"
     >
-      {/* Responsive Aspect-Aware Video Stage with Interactive Milk Splash Layer */}
+      {/* Responsive 100%-Fit 16:9 Video Stage with Instant WebP Poster & Interactive Milk Splash Layer */}
       <div
         ref={stageRef}
         data-testid="hero-video-stage"
         onPointerDown={handleStageBottlePointerDown}
-        className="relative w-full aspect-video max-h-[76svh] lg:aspect-auto lg:h-[min(82svh,760px)] lg:min-h-[500px] overflow-hidden bg-[#c5dfec] cursor-pointer select-none"
+        className="relative w-full aspect-video max-h-[calc(100svh-64px)] overflow-hidden bg-[#c5dfec] cursor-pointer select-none"
       >
+        {/* Instant-paint opening-frame poster for fast mobile first render */}
+        <img
+          src={posterSrc}
+          width={1280}
+          height={720}
+          alt=""
+          aria-hidden="true"
+          fetchPriority="high"
+          decoding="sync"
+          className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_56%] transition-opacity duration-300 ${
+            videoReady ? 'opacity-0' : 'opacity-100'
+          }`}
+        />
+
         <video
           ref={videoRef}
           src={videoSrc}
-          poster={resolveAssetUrl('/assets/aistudio/hero_lineup_poster.webp')}
+          poster={posterSrc}
           autoPlay={!isPausedByUser}
           loop
-          muted
+          muted={isMuted}
           playsInline
           disablePictureInPicture
           preload={saveDataMode ? 'metadata' : 'auto'}
+          onLoadedData={() => setVideoReady(true)}
           onPlay={() => setIsActuallyPlaying(true)}
           onPause={() => setIsActuallyPlaying(false)}
+          onVolumeChange={(e) => {
+            const vid = e.currentTarget;
+            setIsMuted(vid.muted || vid.volume === 0);
+          }}
           aria-label="Interactive showcase video — click or tap any product bottle for a splash preview and quick shop"
-          className="w-full h-full object-contain lg:object-cover object-center transform-gpu"
+          className="relative w-full h-full object-cover object-[50%_56%] transform-gpu"
         />
 
         {/* High-DPI Milk Splash Particle Canvas Overlay */}
@@ -775,7 +828,7 @@ export function HeroShowcase({
                     className="w-full h-full object-contain group-hover:scale-110 transition-transform"
                   />
                 </span>
-                <span className="text-[11px] font-bold whitespace-nowrap pr-0.5">
+                <span className="hidden xl:inline text-[11px] font-bold whitespace-nowrap pr-0.5">
                   {entry.shortLabel}
                 </span>
               </button>
@@ -783,34 +836,56 @@ export function HeroShowcase({
           })}
         </div>
 
-        {/* Accessible Play/Pause Control (44px+ touch target for phones & tablets) */}
-        <button
-          type="button"
-          data-testid="hero-video-toggle"
-          onClick={handleTogglePlayback}
-          aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
-          title={isActuallyPlaying ? 'Pause video' : 'Play video'}
-          className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 lg:bottom-14 lg:right-6 z-20 inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-3 rounded-full bg-[#0d2433]/85 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
-        >
-          {isActuallyPlaying ? (
-            <Pause className="w-4 h-4 text-[#8fd5f7]" aria-hidden="true" />
-          ) : (
-            <Play className="w-4 h-4 text-[#8fd5f7]" aria-hidden="true" />
-          )}
-          <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider">
-            {isActuallyPlaying ? 'Pause' : 'Play'}
-          </span>
-        </button>
-
-        {/* Desktop Floating Catalog CTA (positioned cleanly on right-center above impact bar) */}
-        <div className="hidden lg:flex absolute bottom-14 right-28 z-20 pointer-events-none">
+        {/* Accessible Right-Side Hero Action & Media Controls (44px+ touch targets, zero overlap) */}
+        <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 lg:bottom-14 lg:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={handleScrollToCatalog}
-            className="pointer-events-auto btn-shine inline-flex items-center gap-2 rounded-full bg-[#27a8ec] hover:bg-white text-[#0d2433] font-extrabold px-5 py-3 min-h-[44px] text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform hover:scale-[1.03] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="hidden lg:inline-flex btn-shine items-center gap-2 rounded-full bg-[#27a8ec] hover:bg-white text-[#0d2433] font-extrabold px-5 py-3 min-h-[44px] text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform hover:scale-[1.03] cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <span>Explore Fresh Catalog</span>
-            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+            <ArrowDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="hero-video-sound-toggle"
+            onClick={handleToggleSound}
+            aria-pressed={!isMuted}
+            aria-label={isMuted ? 'Unmute showcase video sound' : 'Mute showcase video sound'}
+            title={isMuted ? 'Turn sound on' : 'Mute sound'}
+            className={`inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-3 sm:px-3.5 rounded-full border backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
+              isMuted
+                ? 'bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border-white/30'
+                : 'bg-[#27a8ec] hover:bg-white text-[#0d2433] border-white/60'
+            }`}
+          >
+            {isMuted ? (
+              <VolumeX className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-[#0d2433] shrink-0" aria-hidden="true" />
+            )}
+            <span className="text-[11px] font-bold uppercase tracking-wider">
+              {isMuted ? 'Sound Off' : 'Sound On'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="hero-video-toggle"
+            onClick={handleTogglePlayback}
+            aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
+            title={isActuallyPlaying ? 'Pause video' : 'Play video'}
+            className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-3 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
+          >
+            {isActuallyPlaying ? (
+              <Pause className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+            ) : (
+              <Play className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider">
+              {isActuallyPlaying ? 'Pause' : 'Play'}
+            </span>
           </button>
         </div>
       </div>
