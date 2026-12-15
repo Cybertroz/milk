@@ -292,6 +292,17 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
         body: JSON.stringify({ status }),
       });
       if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          notificationEvents?: Array<{ channel: string; status: string }>;
+        };
+        const sentChannels = (data.notificationEvents ?? [])
+          .filter((ev) => ev.status === 'sent')
+          .map((ev) => ev.channel.toUpperCase());
+        setSuccessMsg(
+          sentChannels.length > 0
+            ? `Order #${orderNumber} updated to "${status}". Automated alert sent via ${sentChannels.join(' & ')}.`
+            : `Order #${orderNumber} updated to "${status}" & live-streamed to customer.`
+        );
         if (auth.currentUser?.emailVerified && status) {
           void updateOrderDispatchStatusInFirestore(orderNumber, status).catch(() => {});
         }
@@ -555,25 +566,32 @@ export function AdminDispatchPage({ authUser, onNavigate }: AdminDispatchPagePro
                                 {ord.status || 'confirmed'}
                               </span>
                             </td>
-                            <td className="p-3 text-right space-x-1">
+                            <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => void handleOrderStatusUpdate(ord.orderNumber, 'confirmed')}
+                                className="px-2 py-1 bg-white border border-[#c3e8fb] hover:bg-[#eef8fe] text-[#0d2433] font-bold text-[10px] cursor-pointer"
+                              >
+                                Confirm
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => void handleOrderStatusUpdate(ord.orderNumber, 'packing')}
-                                className="px-2 py-1 bg-[#eef8fe] hover:bg-[#dff1fb] text-[#0d2433] font-bold text-[10px]"
+                                className="px-2 py-1 bg-[#eef8fe] hover:bg-[#dff1fb] text-[#0d2433] font-bold text-[10px] cursor-pointer"
                               >
                                 Pack
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleOrderStatusUpdate(ord.orderNumber, 'dispatched')}
-                                className="px-2 py-1 bg-[#0a74b5] hover:bg-[#0d2433] text-white font-bold text-[10px]"
+                                className="px-2 py-1 bg-[#0a74b5] hover:bg-[#0d2433] text-white font-bold text-[10px] cursor-pointer"
                               >
                                 Dispatch
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleOrderStatusUpdate(ord.orderNumber, 'delivered')}
-                                className="px-2 py-1 bg-[#16a34a] hover:bg-[#15803d] text-white font-bold text-[10px]"
+                                className="px-2 py-1 bg-[#16a34a] hover:bg-[#15803d] text-white font-bold text-[10px] cursor-pointer"
                               >
                                 Deliver
                               </button>

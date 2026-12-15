@@ -1,14 +1,19 @@
-import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight, Film } from 'lucide-react';
 import {
   ASSET_IMAGES,
   CORE_VALUES,
-  HISTORY_TIMELINE,
+  FARM_TO_CUP_STEPS,
   MANAGERS_MESSAGE,
-  STRATEGIC_GOALS,
+  MISSION_STATEMENT,
+  PARTNERSHIP_ERA_FILTERS,
+  PARTNERSHIP_MILESTONES,
+  VISION_STATEMENT,
+  type PartnershipMilestone,
 } from '../content/dairyContent';
 import type { PageRoute } from '../types/dairy';
-import { LimuruDairyLogo, ResilientImage } from './BrandMark';
+import { resolveAssetUrl } from '../utils/wpConfig';
+import { ResilientImage } from './BrandMark';
 import { SectionPageBreak } from './SectionPageBreak';
 
 interface AboutPageProps {
@@ -16,6 +21,75 @@ interface AboutPageProps {
 }
 
 export function AboutPage({ onNavigate }: AboutPageProps) {
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [showPlantVideo, setShowPlantVideo] = useState(false);
+  const [activeValueIndex, setActiveValueIndex] = useState(0);
+  const [activeEra, setActiveEra] = useState<'all' | PartnershipMilestone['era']>('all');
+  const [selectedPartnerId, setSelectedPartnerId] = useState<string>(
+    PARTNERSHIP_MILESTONES[0].id
+  );
+  const stepRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const idx = Number(entry.target.getAttribute('data-step-index'));
+            if (!Number.isNaN(idx)) {
+              setActiveStepIndex(idx);
+            }
+          }
+        });
+      },
+      { rootMargin: '-35% 0px -45% 0px', threshold: 0.1 }
+    );
+
+    stepRefs.current.forEach((el) => {
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
+  const activeStep = FARM_TO_CUP_STEPS[activeStepIndex] ?? FARM_TO_CUP_STEPS[0];
+  const activeValue = CORE_VALUES[activeValueIndex] ?? CORE_VALUES[0];
+
+  const visiblePartnerships = useMemo(
+    () =>
+      activeEra === 'all'
+        ? PARTNERSHIP_MILESTONES
+        : PARTNERSHIP_MILESTONES.filter((item) => item.era === activeEra),
+    [activeEra]
+  );
+
+  const spotlightIndex = useMemo(() => {
+    const idx = visiblePartnerships.findIndex((item) => item.id === selectedPartnerId);
+    return idx >= 0 ? idx : 0;
+  }, [visiblePartnerships, selectedPartnerId]);
+
+  const spotlightPartner = visiblePartnerships[spotlightIndex] ?? visiblePartnerships[0];
+
+  const handleSelectEra = (nextEra: 'all' | PartnershipMilestone['era']) => {
+    setActiveEra(nextEra);
+    const nextList =
+      nextEra === 'all'
+        ? PARTNERSHIP_MILESTONES
+        : PARTNERSHIP_MILESTONES.filter((item) => item.era === nextEra);
+    if (nextList[0]) {
+      setSelectedPartnerId(nextList[0].id);
+    }
+  };
+
+  const handleStepSpotlight = (delta: -1 | 1) => {
+    if (visiblePartnerships.length === 0) return;
+    const nextIdx =
+      (spotlightIndex + delta + visiblePartnerships.length) %
+      visiblePartnerships.length;
+    setSelectedPartnerId(visiblePartnerships[nextIdx].id);
+  };
+
   return (
     <div data-testid="about-page" className="animate-page-in">
       {/* Opening Band (Pale Sky) */}
@@ -151,132 +225,518 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
         ribbonColor="rgba(143, 213, 247, 0.34)"
       />
 
-      {/* 2. Vision & Values (White) */}
+      {/* 2. Vision, Mission & Interactive Core Values (White) */}
       <section id="vision-values" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
         <div className="site-container space-y-8 sm:space-y-12">
-          <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-            Vision &amp; values
-          </h2>
-
-          <div className="layout-split-2 gap-5 sm:gap-6">
-            <div className="bg-[#eef8fe]/75 p-5 sm:p-8 border border-[#dff1fb]">
-              <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
-                Our Vision
-              </div>
-              <p className="text-xl sm:text-2xl font-bold text-[#0d2433] mt-3 leading-snug">
-                “To be the home of excellence in Dairy Value Chain.”
-              </p>
-            </div>
-
-            <div className="bg-[#eef8fe]/75 p-5 sm:p-8 border border-[#dff1fb]">
-              <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
-                Our Mission
-              </div>
-              <p className="text-sm sm:text-base font-medium text-[#0d2433]/85 mt-3 leading-relaxed">
-                “To Maximize members’ returns through enhanced Milk Production,
-                Processing, Marketing of Quality Dairy products, Animal Feeds and
-                Vet Services in collaboration with all stakeholders.”
-              </p>
-            </div>
-          </div>
-
           <div>
-            <h3 className="text-base font-bold uppercase tracking-[0.16em] text-[#0d2433]/70 mb-5">
-              Core Values
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-              {CORE_VALUES.map((val) => (
-                <div
-                  key={val.name}
-                  className="bg-[#eef8fe]/65 border border-[#dff1fb] p-4 sm:p-5"
-                >
-                  <div className="text-base font-bold text-[#0a74b5]">{val.name}</div>
-                  <p className="text-xs leading-relaxed text-[#0d2433]/75 mt-2">
-                    {val.description}
-                  </p>
-                </div>
-              ))}
-            </div>
+            <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
+              Vision, mission &amp; core values
+            </h2>
+            <p className="text-sm sm:text-base text-[#1b394d] mt-4 max-w-2xl leading-relaxed">
+              Strategic ideals and enduring principles that guide Limuru Dairy Farmers’ Co-operative Society Ltd across farm extension, processing, and doorstep delivery.
+            </p>
           </div>
-        </div>
-      </section>
 
-      {/* 3. Strategic Plan (Pale Sky) */}
-      <section id="strategic-plan" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
-        <div className="site-container">
-          <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-            Strategic plan
-          </h2>
-          <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-            Five strategic pillars guide our cooperative investments, farmer support,
-            and retail growth across Kenya.
-          </p>
-
-          <div className="mt-10 layout-split-2 gap-6">
-            {STRATEGIC_GOALS.map((goal) => (
-              <div
-                key={goal.number}
-                className="bg-white border border-[#c3e8fb] p-7 flex items-start gap-5"
-              >
-                <span className="text-3xl font-extrabold text-[#27a8ec] tabular-nums shrink-0 leading-none">
-                  {goal.number}
-                </span>
-                <div>
-                  <h3 className="text-base font-bold text-[#0d2433]">{goal.title}</h3>
-                  <p className="text-xs sm:text-sm text-[#0d2433]/75 mt-1.5 leading-relaxed">
-                    {goal.detail}
-                  </p>
+          <div className="layout-split-2 gap-5 sm:gap-6 items-stretch">
+            <div className="bg-[#0d2433] text-white p-6 sm:p-9 flex flex-col justify-between">
+              <div>
+                <div className="text-xs font-semibold tracking-wide text-[#8fd5f7]">
+                  {VISION_STATEMENT.eyebrow}
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 4. History Timeline 1962 to 1997 with Side Panel Logo (Pale Sky) */}
-      <section id="history" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#dff1fb]/75 py-12 sm:py-16 lg:py-20">
-        <div className="site-container">
-          <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-            History
-          </h2>
-
-          <div className="mt-10 layout-split-8-4 gap-8 items-start">
-            <div className="space-y-4">
-              {HISTORY_TIMELINE.map((milestone) => (
-                <div
-                  key={milestone.year}
-                  className="bg-white border border-[#c3e8fb] p-6 flex flex-col sm:flex-row gap-5 sm:items-start"
-                >
-                  <span className="inline-block text-2xl font-extrabold text-[#0a74b5] tabular-nums shrink-0 w-20">
-                    {milestone.year}
-                  </span>
-                  <div>
-                    <h3 className="text-base font-bold text-[#0d2433]">
-                      {milestone.title}
-                    </h3>
-                    <p className="text-sm text-[#0d2433]/75 mt-1.5 leading-relaxed">
-                      {milestone.text}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Side panel holding the logo & closing paragraph */}
-            <aside className="bg-white border border-[#c3e8fb] p-7 space-y-5">
-              <LimuruDairyLogo />
-              <div className="border-t border-[#eef8fe] pt-4">
-                <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  Heritage Since 1962
-                </h3>
-                <p className="text-sm leading-relaxed text-[#0d2433]/80 mt-2">
-                  From a modest collection cooperative in 1962 to our 1997 processing
-                  transformation and modern Relish &amp; Limuru Fresh brands, every
-                  chapter has remained anchored in member ownership and highland dairy
-                  integrity.
+                <p className="text-xs sm:text-sm text-white/75 mt-2 leading-relaxed">
+                  {VISION_STATEMENT.lead}
+                </p>
+                <p className="text-2xl sm:text-3xl font-bold text-white mt-5 leading-snug text-balance">
+                  {VISION_STATEMENT.statement}
                 </p>
               </div>
-            </aside>
+              <div className="mt-8 pt-4 border-t border-white/15 flex items-center justify-between text-xs text-[#8fd5f7]">
+                <span>Cooperative Direction</span>
+                <span>11,850 Member Households</span>
+              </div>
+            </div>
+
+            <div className="bg-[#eef8fe] p-6 sm:p-9 border border-[#c3e8fb] flex flex-col justify-between">
+              <div>
+                <div className="text-xs font-semibold tracking-wide text-[#0a74b5]">
+                  {MISSION_STATEMENT.eyebrow}
+                </div>
+                <p className="text-xs sm:text-sm text-[#1b394d] mt-2 leading-relaxed">
+                  {MISSION_STATEMENT.lead}
+                </p>
+                <p className="text-base sm:text-lg font-semibold text-[#0d2433] mt-5 leading-relaxed">
+                  {MISSION_STATEMENT.statement}
+                </p>
+              </div>
+              <div className="mt-8 pt-4 border-t border-[#c3e8fb] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#0a74b5] font-semibold">
+                <span>Sustainable Milk</span>
+                <span aria-hidden="true">·</span>
+                <span>Value Addition</span>
+                <span aria-hidden="true">·</span>
+                <span>Animal Feeds &amp; Vet Care</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+              <h3 className="text-lg font-bold text-[#0d2433]">
+                Six Core Values
+              </h3>
+              <p className="text-xs text-[#1b394d]">
+                Select any value below to see how it shapes daily cooperative practice.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {CORE_VALUES.map((val, idx) => {
+                const isSelected = idx === activeValueIndex;
+                return (
+                  <button
+                    key={val.name}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setActiveValueIndex(idx)}
+                    data-testid={`core-value-${val.name.toLowerCase().replace(/\s+/g, '-')}`}
+                    className={`text-left p-5 sm:p-6 border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
+                      isSelected
+                        ? 'bg-[#0d2433] text-white border-[#0d2433] shadow-[0_14px_32px_-16px_rgba(13,36,51,0.35)]'
+                        : 'bg-[#eef8fe]/65 text-[#0d2433] border-[#c3e8fb] hover:bg-[#eef8fe]'
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span
+                        className={`text-sm font-bold ${
+                          isSelected ? 'text-[#8fd5f7]' : 'text-[#0a74b5]'
+                        }`}
+                      >
+                        {val.numeral}. {val.name}
+                      </span>
+                      <span
+                        className={`text-xs font-semibold tabular-nums ${
+                          isSelected ? 'text-white/75' : 'text-[#1b394d]/60'
+                        }`}
+                      >
+                        0{idx + 1} / 06
+                      </span>
+                    </div>
+                    <p
+                      className={`text-xs sm:text-sm leading-relaxed mt-2.5 ${
+                        isSelected ? 'text-white/85' : 'text-[#1b394d]'
+                      }`}
+                    >
+                      {val.summary}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              data-testid="core-value-spotlight"
+              className="bg-[#f4faff] border border-[#c3e8fb] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+            >
+              <div className="space-y-1 max-w-3xl">
+                <div className="text-xs font-semibold text-[#0a74b5]">
+                  In Practice · {activeValue.numeral}. {activeValue.name}
+                </div>
+                <p className="text-sm sm:text-base text-[#0d2433] leading-relaxed">
+                  {activeValue.detail}
+                </p>
+              </div>
+              <div className="text-xs font-semibold text-[#0a74b5] shrink-0 tabular-nums">
+                Core Principle 0{activeValueIndex + 1} of 06
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <SectionPageBreak
+        variant="horizon-wave"
+        fromBg="#ffffff"
+        toBg="#eef8fe"
+        ribbonColor="rgba(39, 168, 236, 0.24)"
+      />
+
+      {/* 3. From Farm to Cup (Pale Sky) */}
+      <section id="farm-to-cup" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
+        <div className="site-container">
+          <div className="mb-8 sm:mb-10 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div>
+              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
+                From farm to cup
+              </h2>
+              <p className="text-base text-[#1b394d] mt-4 max-w-2xl leading-relaxed">
+                Every drop is collected from 11,850 member farms across Limuru, tested
+                for density and freshness below 4°C inside Maziwa House, and dispatched
+                in our own chilled fleet.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 self-start lg:self-auto">
+              <button
+                type="button"
+                onClick={() => setShowPlantVideo((prev) => !prev)}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer min-h-[44px] ${
+                  showPlantVideo
+                    ? 'bg-[#0d2433] text-white border-[#0d2433]'
+                    : 'bg-white text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                }`}
+              >
+                <Film className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
+                <span>{showPlantVideo ? 'View Step Photos' : 'Watch Maziwa House Film'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="layout-split-6-6 gap-7 sm:gap-10 lg:gap-12 items-start">
+            {/* Sticky Real Photo / Plant Tour Frame */}
+            <div className="min-[861px]:sticky min-[861px]:top-24">
+              <div className="bg-white rounded-2xl border border-[#c3e8fb] p-3 sm:p-4 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.14)]">
+                <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#dff1fb]">
+                  {showPlantVideo ? (
+                    <video
+                      src={resolveAssetUrl('/assets/media/inside-our-plant.mp4')}
+                      controls
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                      poster={resolveAssetUrl('/assets/aistudio/Maziwa_hse_555665bd.webp')}
+                      aria-label="Walkthrough of Maziwa House processing floor and packaging in Limuru"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <ResilientImage
+                      key={activeStep.id}
+                      src={activeStep.image}
+                      alt={`${activeStep.title} — ${activeStep.subtitle}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover object-center"
+                    />
+                  )}
+
+                  {!showPlantVideo && (
+                    <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-4 sm:left-4 sm:right-4 rounded-xl bg-[#0d2433]/92 backdrop-blur-md border border-white/20 p-3 sm:p-4 flex items-center justify-between gap-3 shadow-lg text-white">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="text-xl sm:text-3xl font-extrabold text-[#8fd5f7] tabular-nums leading-none shrink-0">
+                          {activeStep.stepNumber}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold uppercase tracking-[0.12em] text-[#8fd5f7] truncate">
+                            {activeStep.subtitle}
+                          </div>
+                          <div className="text-sm sm:text-base font-bold text-white truncate">
+                            {activeStep.title}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[11px] font-semibold text-white/80 uppercase tracking-wider">
+                          {activeStep.metricLabel}
+                        </div>
+                        <div className="text-xs sm:text-sm font-extrabold text-[#8fd5f7] tabular-nums">
+                          {activeStep.metricValue}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 4-Step Selector Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mt-3">
+                  {FARM_TO_CUP_STEPS.map((step, idx) => {
+                    const isActive = !showPlantVideo && idx === activeStepIndex;
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => {
+                          setShowPlantVideo(false);
+                          setActiveStepIndex(idx);
+                        }}
+                        className={`rounded-lg p-2.5 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
+                          isActive
+                            ? 'bg-[#0d2433] text-white'
+                            : 'bg-[#eef8fe] text-[#0d2433] hover:bg-[#dff1fb]'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold tabular-nums">
+                          {step.stepNumber}
+                        </div>
+                        <div className="text-xs font-semibold truncate mt-0.5">
+                          {step.subtitle}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 4 Concise Narrative Steps */}
+            <div className="relative sm:pl-9">
+              <div
+                aria-hidden="true"
+                className="hidden sm:block absolute left-3 top-6 bottom-6 w-[3px] bg-[#c3e8fb] overflow-hidden"
+              >
+                <div
+                  className="w-full h-full bg-[#0a74b5] transition-transform duration-500 ease-out"
+                  style={{
+                    transform: `scaleY(${(activeStepIndex + 1) / FARM_TO_CUP_STEPS.length})`,
+                    transformOrigin: 'top',
+                  }}
+                />
+              </div>
+
+              <div className="space-y-4">
+                {FARM_TO_CUP_STEPS.map((step, idx) => {
+                  const isActive = idx === activeStepIndex;
+                  const isPassed = idx <= activeStepIndex;
+                  return (
+                    <div
+                      key={step.id}
+                      ref={(el) => {
+                        stepRefs.current[idx] = el;
+                      }}
+                      data-step-index={idx}
+                      onClick={() => {
+                        setShowPlantVideo(false);
+                        setActiveStepIndex(idx);
+                      }}
+                      className={`relative rounded-2xl p-5 sm:p-6 border transition-all duration-200 cursor-pointer ${
+                        isActive
+                          ? 'bg-white border-[#27a8ec] shadow-[0_16px_40px_-20px_rgba(13,36,51,0.16)]'
+                          : 'bg-white/85 border-[#c3e8fb] hover:bg-white'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`hidden sm:block absolute -left-[29px] top-8 w-3 h-3 rounded-full border-2 transition-colors duration-300 ${
+                          isPassed
+                            ? 'bg-[#0a74b5] border-[#0a74b5]'
+                            : 'bg-white border-[#c3e8fb]'
+                        }`}
+                      />
+
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-2.5 min-w-0">
+                          <span className="text-2xl sm:text-3xl font-extrabold tabular-nums leading-none tracking-tight text-[#0a74b5] shrink-0">
+                            {step.stepNumber}
+                          </span>
+                          <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#0a74b5]">
+                            {step.subtitle}
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold text-[#1b394d] tabular-nums shrink-0">
+                          {step.metricValue}
+                        </span>
+                      </div>
+                      <h3 className="text-xl font-bold text-[#0d2433] mt-2">
+                        {step.title}
+                      </h3>
+                      <p className="text-base leading-relaxed text-[#1b394d] mt-2">
+                        {step.description}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <SectionPageBreak
+        variant="cream-arch"
+        fromBg="#eef8fe"
+        toBg="#ffffff"
+        ribbonColor="rgba(143, 213, 247, 0.34)"
+      />
+
+      {/* 4. Strategic Partnerships Timeline 1962–2025 (White) */}
+      <section
+        id="partnerships"
+        data-testid="partnerships-section"
+        className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20"
+      >
+        <div className="site-container space-y-8 sm:space-y-10">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold tracking-wide text-[#0a74b5]">
+                Institutional Alliances · 1962 – 2025
+              </div>
+              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1">
+                Partnerships powering the value chain
+              </h2>
+              <p className="text-sm sm:text-base text-[#1b394d] mt-4 max-w-2xl leading-relaxed">
+                From UNICEF’s founding collection gear in 1962 to the 121 Kwh solar
+                array in 2025, every strategic alliance expands milk capacity, lowers
+                farm costs, and uplifts Kiambu dairy households.
+              </p>
+            </div>
+            <div className="text-xs font-semibold text-[#0a74b5] tabular-nums shrink-0">
+              {visiblePartnerships.length} Recorded Partnerships
+            </div>
+          </div>
+
+          {/* Interactive Era Filter Tabs */}
+          <div
+            role="tablist"
+            aria-label="Filter cooperative partnerships by era"
+            className="flex flex-wrap gap-2"
+          >
+            {PARTNERSHIP_ERA_FILTERS.map((era) => {
+              const isActive = activeEra === era.id;
+              return (
+                <button
+                  key={era.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleSelectEra(era.id)}
+                  data-testid={`partner-filter-${era.id}`}
+                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
+                    isActive
+                      ? 'bg-[#0d2433] text-white border-[#0d2433]'
+                      : 'bg-white text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                  }`}
+                >
+                  {era.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="layout-split-5-7 gap-6 lg:gap-8 items-start">
+            {/* Sticky Interactive Spotlight Panel */}
+            {spotlightPartner && (
+              <div className="min-[861px]:sticky min-[861px]:top-24">
+                <div
+                  data-testid="partnership-spotlight"
+                  className="bg-[#0d2433] text-white p-6 sm:p-8 space-y-5 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.3)]"
+                >
+                  <div className="flex items-center justify-between gap-3 text-xs text-[#8fd5f7]">
+                    <span>{spotlightPartner.eraLabel}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{spotlightPartner.focusTag}</span>
+                  </div>
+
+                  <div>
+                    <div className="text-4xl sm:text-5xl font-extrabold text-[#8fd5f7] tabular-nums leading-none">
+                      {spotlightPartner.year}
+                    </div>
+                    <h3 className="text-xl sm:text-2xl font-bold text-white mt-3 leading-snug">
+                      {spotlightPartner.partner}
+                    </h3>
+                  </div>
+
+                  <p className="text-sm sm:text-base text-white/85 leading-relaxed">
+                    {spotlightPartner.purpose}
+                  </p>
+
+                  {spotlightPartner.objectives &&
+                    spotlightPartner.objectives.length > 0 && (
+                      <div className="pt-4 border-t border-white/15 space-y-2">
+                        <div className="text-xs font-semibold text-[#8fd5f7]">
+                          Key Partnership Objectives
+                        </div>
+                        <ul className="space-y-2 text-xs sm:text-sm text-white/85">
+                          {spotlightPartner.objectives.map((obj, oIdx) => (
+                            <li key={oIdx} className="flex items-start gap-2.5 leading-relaxed">
+                              <span
+                                aria-hidden="true"
+                                className="text-[#8fd5f7] font-bold tabular-nums shrink-0"
+                              >
+                                {oIdx + 1}.
+                              </span>
+                              <span>{obj}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                  <div className="pt-4 border-t border-white/15 flex items-center justify-between gap-3">
+                    <span className="text-xs text-white/70 tabular-nums">
+                      Partnership {spotlightIndex + 1} of {visiblePartnerships.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStepSpotlight(-1)}
+                        aria-label="Previous partnership milestone"
+                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStepSpotlight(1)}
+                        aria-label="Next partnership milestone"
+                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-[#27a8ec] hover:bg-[#0a74b5] text-white transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Complete Interactive Chronological Partner Ledger */}
+            <div className="space-y-3" data-testid="partnerships-ledger">
+              {visiblePartnerships.map((item) => {
+                const isSelected = spotlightPartner?.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedPartnerId(item.id)}
+                    aria-pressed={isSelected}
+                    data-testid={`partner-row-${item.id}`}
+                    className={`w-full text-left p-5 sm:p-6 border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
+                      isSelected
+                        ? 'bg-[#eef8fe] border-[#0a74b5] shadow-[0_14px_34px_-18px_rgba(13,36,51,0.18)]'
+                        : 'bg-[#eef8fe]/55 border-[#c3e8fb] hover:bg-[#eef8fe]'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <span className="text-xl sm:text-2xl font-extrabold text-[#0a74b5] tabular-nums shrink-0">
+                          {item.year}
+                        </span>
+                        <h3 className="text-base font-bold text-[#0d2433]">
+                          {item.partner}
+                        </h3>
+                      </div>
+                      <span className="text-xs font-medium text-[#1b394d]/75 shrink-0">
+                        {item.focusTag}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-[#1b394d] mt-2 leading-relaxed">
+                      {item.purpose}
+                    </p>
+
+                    {item.objectives && item.objectives.length > 0 && (
+                      <ul className="mt-3 pt-3 border-t border-[#c3e8fb]/60 space-y-1 text-xs sm:text-sm text-[#0d2433]/80">
+                        {item.objectives.map((obj, oIdx) => (
+                          <li key={oIdx} className="flex items-start gap-2 leading-relaxed">
+                            <span aria-hidden="true" className="text-[#0a74b5] font-bold">
+                              •
+                            </span>
+                            <span>{obj}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

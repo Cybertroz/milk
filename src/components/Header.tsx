@@ -199,7 +199,7 @@ export function Header({
   };
 
   const navPillClass = (isActive: boolean) =>
-    `whitespace-nowrap shrink-0 rounded-lg px-1.5 xl:px-3 py-1.5 text-[11.5px] xl:text-[13px] font-semibold transition-all duration-200 active:scale-[0.97] ${
+    `whitespace-nowrap shrink-0 rounded-lg px-2 xl:px-3 py-1.5 text-[12px] xl:text-[13px] font-semibold transition-all duration-200 active:scale-[0.97] min-h-[38px] md:min-h-[32px] inline-flex items-center ${
       isActive
         ? 'bg-[#27a8ec] text-[#0d2433] shadow-xs font-bold'
         : 'text-white/90 hover:bg-white/15 hover:text-white'
@@ -223,7 +223,7 @@ export function Header({
       />
 
       <div className="site-container">
-        <div className="flex flex-nowrap md:flex-wrap lg:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-3 gap-y-1 py-1.5 sm:py-2 lg:h-[74px] lg:py-0">
+        <div className="flex flex-nowrap md:flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-3 gap-y-1 py-1.5 sm:py-2 xl:h-[74px] xl:py-0">
           {/* Left: Clean Cooperative Logo */}
           <a
             href="#home"
@@ -245,8 +245,8 @@ export function Header({
             className={`${
               mobileMenuOpen
                 ? 'grid grid-cols-2 gap-1.5 absolute left-0 right-0 top-full z-50 bg-[#072a44]/98 backdrop-blur-xl px-4 pt-3 pb-4 border-t border-white/15 shadow-[0_24px_54px_-14px_rgba(5,22,36,0.6)]'
-                : 'hidden md:flex md:items-center md:justify-between md:w-full lg:w-auto lg:justify-center lg:gap-0.5 xl:gap-1 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-1'
-            } order-3 lg:order-2 max-h-[75dvh] md:max-h-none overflow-y-auto md:overflow-visible`}
+                : 'hidden md:flex md:items-center md:justify-between md:w-full xl:w-auto xl:justify-center xl:gap-1 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-1'
+            } order-3 xl:order-2 max-h-[75dvh] md:max-h-none overflow-y-auto md:overflow-visible`}
           >
             <a
               href="#home"
@@ -267,7 +267,7 @@ export function Header({
                   : 'text-white/90 hover:bg-white/15 hover:text-white'
               }`}
               onMouseEnter={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
                   if (!aboutMenuOpen) {
                     hoverOpenedAtRef.current = Date.now();
                   }
@@ -277,7 +277,7 @@ export function Header({
                 }
               }}
               onMouseLeave={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
                   setAboutMenuOpen(false);
                 }
               }}
@@ -288,7 +288,7 @@ export function Header({
                   e.preventDefault();
                   handleNavClick('about');
                 }}
-                className="whitespace-nowrap shrink-0 pl-1.5 xl:pl-3 pr-0.5 py-1.5 text-[11.5px] xl:text-[13px] font-semibold"
+                className="whitespace-nowrap shrink-0 pl-2 xl:pl-3 pr-0.5 py-1.5 text-[12px] xl:text-[13px] font-semibold"
               >
                 About us
               </a>
@@ -307,7 +307,7 @@ export function Header({
                     return !prev;
                   });
                 }}
-                className="pr-1.5 xl:pr-2 pl-0.5 py-1.5 cursor-pointer"
+                className="pr-2 pl-1 py-1.5 cursor-pointer min-w-[28px] inline-flex items-center justify-center"
               >
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform duration-200 ${
@@ -319,7 +319,7 @@ export function Header({
 
               {aboutMenuOpen && (
                 <div
-                  className="hidden lg:block animate-dropdown-in absolute left-0 top-full pt-3 w-64 z-50"
+                  className="hidden xl:block animate-dropdown-in absolute left-0 top-full pt-3 w-64 z-50"
                   role="menu"
                   aria-label="About us sections"
                 >
@@ -346,6 +346,24 @@ export function Header({
                 </div>
               )}
             </div>
+
+            {mobileMenuOpen && aboutMenuOpen && (
+              <div className="col-span-2 md:hidden grid grid-cols-2 gap-1.5 bg-white/10 border border-white/15 rounded-xl p-2">
+                {ABOUT_NAV_ITEMS.map((item) => (
+                  <a
+                    key={item.id}
+                    href={buildHashUrl(item.route as PageRoute, item.sectionId)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavClick(item.route as PageRoute, item.sectionId);
+                    }}
+                    className="rounded-lg px-2.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white truncate"
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </div>
+            )}
 
             <a
               href="#farmer-services"
@@ -377,7 +395,7 @@ export function Header({
                   : 'text-white/90 hover:bg-white/15 hover:text-white'
               }`}
               onMouseEnter={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
                   if (!shopMenuOpen) {
                     shopHoverOpenedAtRef.current = Date.now();
                   }
@@ -387,7 +405,7 @@ export function Header({
                 }
               }}
               onMouseLeave={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
                   setShopMenuOpen(false);
                 }
               }}
@@ -398,7 +416,7 @@ export function Header({
                   e.preventDefault();
                   handleNavClick('shop');
                 }}
-                className="whitespace-nowrap shrink-0 pl-1.5 xl:pl-3 pr-0.5 py-1.5 text-[11.5px] xl:text-[13px] font-semibold"
+                className="whitespace-nowrap shrink-0 pl-2 xl:pl-3 pr-0.5 py-1.5 text-[12px] xl:text-[13px] font-semibold"
               >
                 Shop
               </a>
@@ -417,7 +435,7 @@ export function Header({
                     return !prev;
                   });
                 }}
-                className="pr-1.5 xl:pr-2 pl-0.5 py-1.5 cursor-pointer"
+                className="pr-2 pl-1 py-1.5 cursor-pointer min-w-[28px] inline-flex items-center justify-center"
               >
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform duration-200 ${
@@ -430,7 +448,7 @@ export function Header({
               {shopMenuOpen && (
                 <div
                   data-testid="shop-mega-menu"
-                  className="hidden lg:block animate-dropdown-in absolute left-1/2 -translate-x-1/2 top-full pt-3 w-[372px] z-50"
+                  className="hidden xl:block animate-dropdown-in absolute left-1/2 -translate-x-1/2 top-full pt-3 w-[372px] z-50"
                   role="menu"
                   aria-label="Quick shop by flavour"
                 >
@@ -514,6 +532,35 @@ export function Header({
               )}
             </div>
 
+            {mobileMenuOpen && shopMenuOpen && (
+              <div className="col-span-2 md:hidden grid grid-cols-2 gap-1.5 bg-white/10 border border-white/15 rounded-xl p-2">
+                {flavourGroups.map((group) => {
+                  const prod = group.defaultProduct;
+                  return (
+                    <button
+                      key={group.flavour}
+                      type="button"
+                      onClick={() => {
+                        setShopMenuOpen(false);
+                        setMobileMenuOpen(false);
+                        if (onSelectFlavour) {
+                          onSelectFlavour(group.flavour);
+                        } else {
+                          handleNavClick('shop');
+                        }
+                      }}
+                      className="rounded-lg px-2.5 py-2 text-left bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    >
+                      <div className="text-xs font-bold truncate">{prod.flavourLabel}</div>
+                      <div className="text-[10.5px] text-[#8fd5f7] tabular-nums">
+                        KES {prod.priceKes} · {prod.size}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <a
               href="#gallery"
               onClick={(e) => {
@@ -553,7 +600,7 @@ export function Header({
           </nav>
 
           {/* Right: Interactive Search Toggle, Profile, Cart & Mobile Toggle */}
-          <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="order-2 xl:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="header-search-toggle"
@@ -566,7 +613,7 @@ export function Header({
               aria-expanded={searchOpen}
               aria-label="Search dairy products and pages"
               title="Quick Search (Press /)"
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-2 text-xs font-bold border transition-all cursor-pointer min-h-[38px] sm:min-h-[40px] ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold border transition-all cursor-pointer min-h-[42px] min-w-[42px] sm:min-h-[40px] sm:min-w-[40px] ${
                 searchOpen
                   ? 'bg-[#27a8ec] text-[#0d2433] border-[#27a8ec]'
                   : 'bg-white/12 hover:bg-white/20 text-white border-white/25 hover:border-white/40'
@@ -589,7 +636,7 @@ export function Header({
                     : 'Sign in or view My Orders'
                 }
                 title={authUser ? `Signed in: ${authUser.email}` : 'Sign in via Email & My Orders'}
-                className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white px-2 sm:px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] border border-white/25 hover:border-white/40 transition-all cursor-pointer min-h-[38px] sm:min-h-[40px]"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white px-2.5 sm:px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] border border-white/25 hover:border-white/40 transition-all cursor-pointer min-h-[42px] min-w-[42px] sm:min-h-[40px]"
               >
                 <span className="relative inline-flex items-center">
                   <User className="w-4 h-4 text-[#8fd5f7]" aria-hidden="true" />
@@ -601,7 +648,7 @@ export function Header({
                     />
                   )}
                 </span>
-                <span className="hidden min-[520px]:inline lg:hidden xl:inline max-w-[96px] truncate">
+                <span className="hidden min-[520px]:inline xl:inline max-w-[96px] truncate">
                   {authUser ? authUser.displayName.split(' ')[0] : 'My Orders'}
                 </span>
                 {orderCount > 0 && (
@@ -620,10 +667,10 @@ export function Header({
               type="button"
               onClick={onOpenCart}
               aria-label={`Open shopping cart with ${cartCount} items`}
-              className="btn-shine inline-flex items-center gap-1 sm:gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] px-2 sm:px-2.5 xl:px-3.5 py-2 text-xs font-bold uppercase tracking-[0.1em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[38px] sm:min-h-[40px]"
+              className="btn-shine inline-flex items-center justify-center gap-1 sm:gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] px-2.5 xl:px-3.5 py-2 text-xs font-bold uppercase tracking-[0.1em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[42px] sm:min-h-[40px]"
             >
               <ShoppingBag className="w-4 h-4 text-[#0d2433]" aria-hidden="true" />
-              <span className="hidden sm:inline lg:hidden xl:inline tabular-nums">
+              <span className="hidden sm:inline tabular-nums">
                 {cartCount > 0 && cartSubtotalKes > 0
                   ? `KES ${cartSubtotalKes}`
                   : 'Cart'}
@@ -651,7 +698,7 @@ export function Header({
                 setShopMenuOpen(false);
                 setSearchOpen(false);
               }}
-              className="md:hidden inline-flex items-center justify-center rounded-lg bg-white/12 hover:bg-white/20 text-white border border-white/25 w-9 h-9 sm:w-10 sm:h-10 cursor-pointer transition-colors"
+              className="md:hidden inline-flex items-center justify-center rounded-lg bg-white/12 hover:bg-white/20 text-white border border-white/25 w-[42px] h-[42px] cursor-pointer transition-colors"
             >
               {mobileMenuOpen ? (
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -767,10 +814,10 @@ export function Header({
         </div>
       )}
 
-      {/* Tablet/Phone About Us Section Sub-Row (<1024px) */}
+      {/* Tablet About Us Section Sub-Row (768px–1279px) */}
       {aboutMenuOpen && (
         <div
-          className="lg:hidden absolute left-0 right-0 top-full z-50 bg-white border-t border-[#c3e8fb] shadow-lg"
+          className="hidden md:block xl:hidden absolute left-0 right-0 top-full z-50 bg-white border-t border-[#c3e8fb] shadow-lg"
           role="menu"
           aria-label="About us sections"
         >
@@ -789,6 +836,45 @@ export function Header({
                 {item.label}
               </a>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tablet Shop Quick-Browse Sub-Row (768px–1279px) */}
+      {shopMenuOpen && (
+        <div
+          className="hidden md:block xl:hidden absolute left-0 right-0 top-full z-50 bg-white border-t border-[#c3e8fb] shadow-lg"
+          role="menu"
+          aria-label="Quick shop by flavour"
+        >
+          <div className="site-container py-2.5 flex items-center gap-2 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => handleNavClick('shop')}
+              className="shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold bg-[#0d2433] text-white cursor-pointer"
+            >
+              Full Catalogue →
+            </button>
+            {flavourGroups.map((group) => {
+              const prod = group.defaultProduct;
+              return (
+                <button
+                  key={group.flavour}
+                  type="button"
+                  onClick={() => {
+                    setShopMenuOpen(false);
+                    if (onSelectFlavour) {
+                      onSelectFlavour(group.flavour);
+                    } else {
+                      handleNavClick('shop');
+                    }
+                  }}
+                  className="shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold bg-[#eef8fe] text-[#0d2433] hover:text-[#0a74b5] border border-[#c3e8fb] cursor-pointer"
+                >
+                  {prod.flavourLabel} · KES {prod.priceKes}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

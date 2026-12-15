@@ -21,13 +21,13 @@ test('parseHashRoute maps top-level menu hashes cleanly', () => {
 });
 
 test('parseHashRoute resolves short and prefixed About Us section links', () => {
-  assert.deepEqual(parseHashRoute('#history'), {
+  assert.deepEqual(parseHashRoute('#partnerships'), {
     page: 'about',
-    sectionId: 'history',
+    sectionId: 'partnerships',
   });
-  assert.deepEqual(parseHashRoute('#about/history'), {
+  assert.deepEqual(parseHashRoute('#about/partnerships'), {
     page: 'about',
-    sectionId: 'history',
+    sectionId: 'partnerships',
   });
   assert.deepEqual(parseHashRoute('#managers-message'), {
     page: 'about',
@@ -41,10 +41,6 @@ test('parseHashRoute resolves short and prefixed About Us section links', () => 
     page: 'about',
     sectionId: 'vision-values',
   });
-  assert.deepEqual(parseHashRoute('#objectives'), {
-    page: 'about',
-    sectionId: 'strategic-plan',
-  });
 });
 
 test('parseHashRoute keeps active page when footer contact anchor is requested', () => {
@@ -55,21 +51,22 @@ test('parseHashRoute keeps active page when footer contact anchor is requested',
 test('buildHashUrl creates clean short hashes for pages and About sections', () => {
   assert.equal(buildHashUrl('shop'), '#shop');
   assert.equal(buildHashUrl('about'), '#about');
-  assert.equal(buildHashUrl('about', 'history'), '#history');
+  assert.equal(buildHashUrl('about', 'farm-to-cup'), '#farm-to-cup');
   assert.equal(buildHashUrl('about', 'vision-values'), '#vision-values');
+  assert.equal(buildHashUrl('about', 'partnerships'), '#partnerships');
 });
 
 test('parseBrowserRoute and buildBrowserUrl support clean SEO paths and fallback hashes', () => {
   assert.deepEqual(parseBrowserRoute('/', ''), { page: 'home' });
   assert.deepEqual(parseBrowserRoute('/shop', ''), { page: 'shop' });
   assert.deepEqual(parseBrowserRoute('/farmer-services', ''), { page: 'farmer-services' });
-  assert.deepEqual(parseBrowserRoute('/about', '#history'), {
+  assert.deepEqual(parseBrowserRoute('/about', '#partnerships'), {
     page: 'about',
-    sectionId: 'history',
+    sectionId: 'partnerships',
   });
   assert.equal(buildBrowserUrl('home'), '/');
   assert.equal(buildBrowserUrl('shop'), '/shop');
-  assert.equal(buildBrowserUrl('about', 'history'), '/about#history');
+  assert.equal(buildBrowserUrl('about', 'partnerships'), '/about#partnerships');
   assert.match(getPageMetadata('shop').title, /Shop Limuru Fresh/i);
 });
 

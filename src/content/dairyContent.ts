@@ -29,8 +29,8 @@ export const ABOUT_NAV_ITEMS = [
   { id: 'managers-message', label: 'Manager’s Message', route: 'about', sectionId: 'managers-message' },
   { id: 'who-we-are', label: 'Who We Are', route: 'about', sectionId: 'who-we-are' },
   { id: 'vision-values', label: 'Vision & Values', route: 'about', sectionId: 'vision-values' },
-  { id: 'strategic-plan', label: 'Strategic Plan', route: 'about', sectionId: 'strategic-plan' },
-  { id: 'history', label: 'History 1962–1997', route: 'about', sectionId: 'history' },
+  { id: 'farm-to-cup', label: 'From Farm to Cup', route: 'about', sectionId: 'farm-to-cup' },
+  { id: 'partnerships', label: 'Partnerships 1962–2025', route: 'about', sectionId: 'partnerships' },
 ];
 
 export const MANAGERS_MESSAGE = {
@@ -91,26 +91,215 @@ export const CUSTOMER_TESTIMONIALS = [
   },
 ];
 
-export const CORE_VALUES = [
-  { name: 'Integrity', description: 'Honest digital milk weighing, testing, and transparent twice-monthly member payouts.' },
-  { name: 'Quality', description: 'Uncompromising hygiene from farm collection to sealed 90-day shelf-stable milk and chilled yoghurt.' },
-  { name: 'Member Focus', description: 'Putting 11,850 smallholder dairy farmers at the center of all cooperative decisions.' },
-  { name: 'Sustainability', description: 'Eco-friendly processing, water recycling, and tree planting initiatives in Kiambu.' },
-  { name: 'Innovation', description: 'Modern World Bank-backed processing lines and direct household van delivery.' },
+export const VISION_STATEMENT = {
+  eyebrow: 'Vision Statement',
+  lead: 'Limuru Dairy Farmers’ Co-operative Society Ltd realigned its Vision Statement to the strategic direction as follows:',
+  statement: '“To be the home of excellence in dairy value chain.”',
+};
+
+export const MISSION_STATEMENT = {
+  eyebrow: 'Mission Statement',
+  lead: 'The Mission statement that guides the Co-operative is:',
+  statement:
+    '“To maximize members’ returns through sustainable milk production, value addition and marketing of quality dairy products, animal feeds and vet services in collaboration with all stakeholders.”',
+};
+
+export interface CoreValueItem {
+  numeral: string;
+  name: string;
+  summary: string;
+  detail: string;
+}
+
+export const CORE_VALUES: CoreValueItem[] = [
+  {
+    numeral: 'i',
+    name: 'Integrity',
+    summary: 'Honest digital milk weighing, quality testing, and transparent twice-monthly member payouts.',
+    detail:
+      'Every litre delivered across our 38 village chilling hubs is weighed digitally in view of the member farmer, tested for density and freshness, and accounted for cleanly.',
+  },
+  {
+    numeral: 'ii',
+    name: 'Accountability',
+    summary: 'Open cooperative stewardship of member equity, processing assets, and board decisions.',
+    detail:
+      'Owned by 11,850 smallholder dairy families, Limuru Dairy maintains audited financial reporting, e-Dairy collection records, and clear accountability for every investment.',
+  },
+  {
+    numeral: 'iii',
+    name: 'Teamwork',
+    summary: 'Shared commitment linking member farms, extension vets, feed millers, plant staff, and drivers.',
+    detail:
+      'Consistent dairy quality relies on seamless daily collaboration between rural farming households, Maziwa House food scientists, veterinary officers, and our cold-chain fleet.',
+  },
+  {
+    numeral: 'iv',
+    name: 'Passion',
+    summary: 'Deep pride in highland dairy craftsmanship reflected in every cup, bottle, and carton.',
+    detail:
+      'Since 1962, generations of Kiambu dairy farmers have poured tireless care into rearing productive herds and crafting nourishing Limuru Fresh milk and Relish yoghurts.',
+  },
+  {
+    numeral: 'v',
+    name: 'Efficiency',
+    summary: 'Solar-powered processing, digitized collection tracking, and low-loss cold chains.',
+    detail:
+      'From our 121 Kwh solar array and computerized e-Dairy traceability to scheduled refrigerated routes, operational discipline lowers unit costs and returns more value to farms.',
+  },
+  {
+    numeral: 'vi',
+    name: 'Customer focus',
+    summary: 'Safe, delicious dairy and dependable store and doorstep service for households and schools.',
+    detail:
+      'Whether serving families, retail stockists at our refurbished Main Store, or school feeding programmes, we deliver pure Kenyan dairy chilled below 4°C on schedule.',
+  },
 ];
 
-export const STRATEGIC_GOALS = [
-  { number: '01', title: 'Milk Production & Yield', detail: 'Empowering members with high-yield LIMDA dairy feeds, AI breeding, and veterinary extension.' },
-  { number: '02', title: 'Processing Excellence', detail: 'Expanding sanitary pasteurization, live probiotic culturing, and sealed long-life cartoning at Maziwa House.' },
-  { number: '03', title: 'Market Reach & Logistics', detail: 'Direct chilled doorstep delivery across Limuru, Kiambu, and Nairobi corridors.' },
-  { number: '04', title: 'Member Financial Returns', detail: 'Maximizing percentage payout rates and providing affordable farm-input check-offs.' },
+export interface PartnershipMilestone {
+  id: string;
+  year: string;
+  era: 'clean-energy' | 'modernization' | 'foundations';
+  eraLabel: string;
+  partner: string;
+  focusTag: string;
+  purpose: string;
+  objectives?: string[];
+}
+
+export const PARTNERSHIP_ERA_FILTERS: Array<{
+  id: 'all' | PartnershipMilestone['era'];
+  label: string;
+}> = [
+  { id: 'all', label: 'All Partnerships (11)' },
+  { id: 'clean-energy', label: 'Clean Energy & Plant Upgrade (2019–2025)' },
+  { id: 'modernization', label: 'Feed Mill, e-Dairy & Strategy (2009–2015)' },
+  { id: 'foundations', label: 'Founding & Processing Origins (1962–1996)' },
 ];
 
-export const HISTORY_TIMELINE = [
-  { year: '1962', title: 'Society Founding', text: 'Limuru Dairy Farmers’ Co-operative Society was established by smallholder dairy pioneers in Kiambu County.' },
-  { year: '1978', title: 'Collection Centre Network', text: 'Expansion of village collection points and chilled transport routes across Limuru and Tigoni.' },
-  { year: '1997', title: 'Maziwa House Headquarters', text: 'Commissioning of our modern multi-story Maziwa House headquarters and processing floor in Limuru Town.' },
-  { year: '2024', title: 'Processing Floor Modernization', text: 'Deployment of World Bank-backed sealed long-life cartoning and automated stainless-steel pasteurization lines.' },
+export const PARTNERSHIP_MILESTONES: PartnershipMilestone[] = [
+  {
+    id: 'partner-2025-ads',
+    year: '2025',
+    era: 'clean-energy',
+    eraLabel: 'Clean Energy & Plant Upgrade',
+    partner: 'Anglican Development Services (ADS)',
+    focusTag: '121 Kwh Solar Power',
+    purpose:
+      'Solar installation with a capacity of 121 Kwh at the feed mill section, offices and milk processing factory.',
+  },
+  {
+    id: 'partner-2020-agriterra',
+    year: '2020',
+    era: 'clean-energy',
+    eraLabel: 'Clean Energy & Plant Upgrade',
+    partner: 'Agriterra',
+    focusTag: 'Cooperative Advisory & Exchange',
+    purpose:
+      'Provision of high quality and hands-on advice, training and exchange services with maximum impact for socio-economically strong and productive rural areas.',
+  },
+  {
+    id: 'partner-2020-kiambu-wb',
+    year: '2020',
+    era: 'clean-energy',
+    eraLabel: 'Clean Energy & Plant Upgrade',
+    partner: 'County Government of Kiambu / The World Bank',
+    focusTag: 'Processing Plant Upgrade',
+    purpose:
+      'Upgrading Limuru Processing Plant for improved household income and profitability in Kiambu County.',
+  },
+  {
+    id: 'partner-2019-kiambu-wb-cig',
+    year: '2019',
+    era: 'clean-energy',
+    eraLabel: 'Clean Energy & Plant Upgrade',
+    partner: 'County Government of Kiambu / The World Bank',
+    focusTag: 'Membership Inclusion',
+    purpose:
+      'Enhanced membership inclusion through recruitment of Common Interest Groups and individual members.',
+  },
+  {
+    id: 'partner-2019-gov-coolers',
+    year: '2019',
+    era: 'clean-energy',
+    eraLabel: 'Clean Energy & Plant Upgrade',
+    partner: 'National and County Government',
+    focusTag: 'Cold-Chain Coolers',
+    purpose:
+      'Donation of milk coolers to minimize post-harvest losses.',
+  },
+  {
+    id: 'partner-2015-technoserve',
+    year: '2015',
+    era: 'modernization',
+    eraLabel: 'Feed Mill, e-Dairy & Strategy',
+    partner: 'TechnoServe',
+    focusTag: '2015–2019 Plan & Store Facelift',
+    purpose:
+      'Strategic Plan Development (2015 – 2019) and face-lifting of the Main Store.',
+    objectives: [
+      'To improve efficiency, profitability and enhance customer experience in the store.',
+    ],
+  },
+  {
+    id: 'partner-2010-ilo',
+    year: '2010',
+    era: 'modernization',
+    eraLabel: 'Feed Mill, e-Dairy & Strategy',
+    partner: 'ILO, through Co-operative Africa Facility',
+    focusTag: 'LIMDA Feed Mill',
+    purpose: 'Installation and commissioning of the Feed Mill.',
+    objectives: [
+      'Increased milk production at farm level.',
+      'Availing of high quality and aflatoxin-free animal feeds.',
+      'Providing animal feeds at affordable price, below the commercial rates.',
+    ],
+  },
+  {
+    id: 'partner-2010-kdb-agritrace',
+    year: '2010',
+    era: 'modernization',
+    eraLabel: 'Feed Mill, e-Dairy & Strategy',
+    partner: 'Kenya Dairy Board / Agritrace (K) Ltd (Public–Private Partnership)',
+    focusTag: 'e-Dairy Computerization',
+    purpose: 'Computerization of milk collection and records.',
+    objectives: [
+      'Business efficiency through e-Dairy system, data capture, processing and traceability of the milk.',
+      'Digitization of the records and milk collection to minimize losses and complaints from the members.',
+    ],
+  },
+  {
+    id: 'partner-2009-land-o-lakes',
+    year: '2009',
+    era: 'modernization',
+    eraLabel: 'Feed Mill, e-Dairy & Strategy',
+    partner: 'Land O’Lakes',
+    focusTag: 'Business Plan & Resource Allocation',
+    purpose: 'Development of a business plan.',
+    objectives: [
+      'To improve efficiency and help in allocating the resources.',
+    ],
+  },
+  {
+    id: 'partner-1996-members',
+    year: '1996',
+    era: 'foundations',
+    eraLabel: 'Founding & Processing Origins',
+    partner: 'Limuru Dairy Members Initiative',
+    focusTag: 'Milk Processor Commissioning',
+    purpose: 'Installation and commissioning of milk processor.',
+    objectives: ['To increase income to the farmers.'],
+  },
+  {
+    id: 'partner-1962-unicef',
+    year: '1962',
+    era: 'foundations',
+    eraLabel: 'Founding & Processing Origins',
+    partner: 'UNICEF',
+    focusTag: 'Initial Collection Equipment',
+    purpose: 'Acquisition of initial equipment.',
+    objectives: ['To increase milk collection from farmers.'],
+  },
 ];
 
 export const FARM_TO_CUP_STEPS = [

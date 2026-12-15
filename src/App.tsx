@@ -59,6 +59,7 @@ import {
   getCartQuantityMap,
 } from './utils/catalog';
 import { getStoredOrderHistory, SEED_PAST_ORDERS } from './utils/orderStorage';
+import { loadDeliveryPrefs, saveDeliveryPrefs } from './utils/deliveryPrefs';
 import { MAX_ITEM_QUANTITY, sanitizeCartItemsClient } from './utils/security';
 import {
   buildBrowserUrl,
@@ -200,8 +201,13 @@ export default function App() {
   );
   const [shopFlavour, setShopFlavour] = useState<FlavourKey>('all');
   const [shopInitialMode, setShopInitialMode] = useState<'retail' | 'wholesale'>('retail');
-  const [preferredZoneId, setPreferredZoneId] = useState<DeliveryZoneId>('limuru-tigoni');
-  const [preferredWindowId, setPreferredWindowId] = useState<DeliveryWindowId>('morning');
+  const [preferredZoneId, setPreferredZoneId] = useState<DeliveryZoneId>(
+    () => loadDeliveryPrefs().zoneId
+  );
+  const [preferredWindowId, setPreferredWindowId] = useState<DeliveryWindowId>(
+    () => loadDeliveryPrefs().windowId
+  );
+  const [hasScrolledPastHero, setHasScrolledPastHero] = useState(false);
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = window.localStorage.getItem(CART_STORAGE_KEY);
@@ -397,6 +403,17 @@ export default function App() {
     }
   }, []);
 
+  // Show mobile sticky action bar only after scrolling past hero (or when cart has items / off-home)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      setHasScrolledPastHero(window.scrollY > 240);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [activePage]);
+
   const handleSectionHandled = useCallback(() => {
     setPendingSection(undefined);
   }, []);
@@ -581,69 +598,13 @@ export default function App() {
     setCartOpen(true);
   }, []);
 
-  const handleAddBundle = useCallback(
-    (items: CartItem[], bundleLabel: string, sourceEl?: HTMLElement | null) => {
-      if (items.length === 0) return;
-      setCart((prev) => {
-        const next = [...prev];
-        for (const entry of items) {
-          const safeQty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.floor(entry.quantity)));
-          const existingIdx = next.findIndex((c) => c.productId === entry.productId);
-          if (existingIdx >= 0) {
-            next[existingIdx] = {
-              ...next[existingIdx],
-              quantity: Math.min(MAX_ITEM_QUANTITY, next[existingIdx].quantity + safeQty),
-            };
-          } else {
-            next.push({ productId: entry.productId, quantity: safeQty });
-          }
-        }
-        return next;
-      });
-
-      const firstProduct = PRODUCTS.find((p) => p.id === items[0].productId);
-      if (firstProduct) {
-        triggerFlyToCart(firstProduct.image, sourceEl);
-      }
-
-      const bundleSubtotal = items.reduce((sum, entry) => {
-        const product = PRODUCTS.find((p) => p.id === entry.productId);
-        return sum + (product ? product.priceKes * entry.quantity : 0);
-      }, 0);
-
-      if (toastTimerRef.current) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-      setCartToast({
-        id: Date.now(),
-        name: bundleLabel,
-        size: `${items.length} pack types`,
-        priceKes: bundleSubtotal,
-        quantity: 1,
-      });
-      toastTimerRef.current = window.setTimeout(() => {
-        setCartToast(null);
-      }, 3200);
-    },
-    [triggerFlyToCart]
-  );
-
-  const handleSelectCorridorAndOrder = useCallback(
+  const handleDeliveryPrefsChange = useCallback(
     (zoneId: DeliveryZoneId, windowId: DeliveryWindowId) => {
       setPreferredZoneId(zoneId);
       setPreferredWindowId(windowId);
-      if (cart.length > 0) {
-        openCart();
-      } else {
-        const shopAnchor = document.getElementById('home-shop-section');
-        if (shopAnchor) {
-          shopAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else {
-          handleNavigateShop('all');
-        }
-      }
+      saveDeliveryPrefs({ zoneId, windowId });
     },
-    [cart.length, openCart, handleNavigateShop]
+    []
   );
 
   const openProfile = useCallback(() => {
@@ -707,8 +668,6 @@ export default function App() {
                 onNavigateShop={handleNavigateShop}
                 onNavigateWholesale={handleNavigateWholesale}
                 onAddToCart={handleAddToCart}
-                onAddBundle={handleAddBundle}
-                onSelectCorridorAndOrder={handleSelectCorridorAndOrder}
                 onQuickView={handleQuickView}
                 recentlyAddedIds={recentlyAddedIds}
               />
@@ -804,6 +763,7 @@ export default function App() {
             sessionToken={sessionToken}
             initialZoneId={preferredZoneId}
             initialWindowId={preferredWindowId}
+            onDeliveryPrefsChange={handleDeliveryPrefsChange}
             onSignedIn={handleSignedIn}
             onSignOut={handleSignOut}
             onClose={() => {
@@ -901,17 +861,17 @@ export default function App() {
         </div>
       )}
 
-      {/* Sleek Mobile Sticky Bottom Action Bar: Cart + WhatsApp (<=52px high) */}
-      {!cartOpen && (
+      {/* Sleek Mobile Sticky Bottom Action Bar: Cart + WhatsApp (appears after hero scroll, off-home, or with items) */}
+      {!cartOpen && (itemCount > 0 || activePage !== 'home' || hasScrolledPastHero) && (
         <div
           data-testid="mobile-bottom-bar"
-          className="md:hidden print-hide fixed bottom-0 inset-x-0 z-[55] bg-[#0d2433] text-white border-t border-[#27a8ec]/40 px-3 py-2 flex items-center gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          className="md:hidden print-hide fixed bottom-0 inset-x-0 z-[55] bg-[#0d2433] text-white border-t border-[#27a8ec]/40 px-3 py-1.5 flex items-center gap-2 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
         >
           <button
             type="button"
             onClick={openCart}
             data-testid="mobile-bar-cart-btn"
-            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] text-xs font-extrabold tracking-wide px-3 py-2 cursor-pointer transition-colors"
+            className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] text-xs font-extrabold tracking-wide px-3 py-2 cursor-pointer transition-colors"
           >
             <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate tabular-nums">
@@ -930,7 +890,7 @@ export default function App() {
             target="_blank"
             rel="noopener noreferrer"
             data-testid="mobile-bar-whatsapp-link"
-            className="shrink-0 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold px-3.5 py-2 transition-colors"
+            className="shrink-0 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold px-3.5 py-2 transition-colors"
           >
             <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>WhatsApp Order</span>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Bell,
   Boxes,
   CheckCircle2,
   Clock,
@@ -9,6 +10,7 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  Radio,
   RefreshCw,
   Search,
   ShoppingBag,
@@ -31,6 +33,7 @@ import {
   DELIVERY_ZONES,
   FREE_DELIVERY_THRESHOLD_KES,
   buildWhatsAppOrderUrl,
+  buildWhatsAppTrackOrderUrl,
   calculateCartSummary,
   getDeliveryWindowById,
   getDeliveryZoneById,
@@ -45,6 +48,7 @@ import {
   type SavedOrderLookup,
 } from '../utils/security';
 import { auth, saveOrderToFirestore } from '../lib/firebase';
+import { loadDeliveryPrefs, saveDeliveryPrefs } from '../utils/deliveryPrefs';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { ProductStudioVisual } from './BrandMark';
 import { EmailSignInPanel } from './EmailSignInPanel';
@@ -58,6 +62,10 @@ interface CartDrawerProps {
   sessionToken?: string | null;
   initialZoneId?: DeliveryZoneId;
   initialWindowId?: DeliveryWindowId;
+  onDeliveryPrefsChange?: (
+    zoneId: DeliveryZoneId,
+    windowId: DeliveryWindowId
+  ) => void;
   onSignedIn: (user: AuthUser, token?: string) => void;
   onSignOut: () => void;
   onClose: () => void;
@@ -103,7 +111,7 @@ function VisualDeliveryStatusIndicator({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-[#0d2433]">
-          <span className="w-2 h-2 rounded-full bg-[#16a34a] animate-pulse" />
+          <Truck className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
           <span>Cold-Chain Delivery Progress</span>
         </div>
         <span
@@ -169,6 +177,7 @@ export function CartDrawer({
   sessionToken,
   initialZoneId,
   initialWindowId,
+  onDeliveryPrefsChange,
   onSignedIn,
   onSignOut,
   onClose,
@@ -179,15 +188,18 @@ export function CartDrawer({
   onGoShop,
   onOpenProfile,
 }: CartDrawerProps) {
-  const [form, setForm] = useState<CheckoutFormData>({
-    fullName: authUser?.displayName ?? '',
-    email: authUser?.email ?? '',
-    phone: '',
-    address: '',
-    paymentMethod: 'mpesa',
-    deliveryZoneId: initialZoneId ?? 'limuru-tigoni',
-    deliveryWindowId: initialWindowId ?? 'morning',
-    orderFrequency: 'one-time',
+  const [form, setForm] = useState<CheckoutFormData>(() => {
+    const prefs = loadDeliveryPrefs();
+    return {
+      fullName: authUser?.displayName ?? '',
+      email: authUser?.email ?? '',
+      phone: '',
+      address: prefs.address,
+      paymentMethod: 'mpesa',
+      deliveryZoneId: initialZoneId ?? prefs.zoneId,
+      deliveryWindowId: initialWindowId ?? prefs.windowId,
+      orderFrequency: 'one-time',
+    };
   });
   const [errors, setErrors] = useState<
     Partial<Record<keyof CheckoutFormData, string>>
@@ -217,6 +229,16 @@ export function CartDrawer({
     pollCount: number;
   } | null>(null);
   const [mpesaActionLoading, setMpesaActionLoading] = useState(false);
+  const [activeTrackAuth, setActiveTrackAuth] = useState<{
+    lookupToken?: string;
+    verifyPhone?: string;
+  } | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [notifyLoading, setNotifyLoading] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const markManualAdjust = (productId: string) => {
     setManuallyAdjustedIds((prev) => (prev[productId] ? prev : { ...prev, [productId]: true }));
@@ -265,6 +287,11 @@ export function CartDrawer({
       };
       setPendingMpesa(null);
       setReceipt(confirmedOrder);
+      setActiveTrackAuth({
+        lookupToken: lookupToken || undefined,
+        verifyPhone: confirmedOrder.phone,
+      });
+      setNotifyFeedback(null);
       setSavedLookup(nextSaved);
       setLookupCode(confirmedOrder.orderNumber);
       setLookupPhone('');
@@ -281,6 +308,68 @@ export function CartDrawer({
     },
     [onClearCart]
   );
+
+  // Real-Time Server-Sent Events (SSE) subscription for live order & notification updates
+  const activeReceiptOrderNumber = receipt?.orderNumber ?? null;
+  useEffect(() => {
+    if (!isOpen || !activeReceiptOrderNumber) {
+      setSseConnected(false);
+      return;
+    }
+
+    const token =
+      activeTrackAuth?.lookupToken ||
+      (savedLookup?.orderNumber === activeReceiptOrderNumber
+        ? savedLookup.lookupToken
+        : undefined);
+    const phone = activeTrackAuth?.verifyPhone;
+
+    if (!token && !phone) return;
+    if (typeof EventSource === 'undefined') return;
+
+    const params = new URLSearchParams();
+    if (token) params.set('token', token);
+    if (phone) params.set('phone', phone);
+
+    const streamUrl = resolveApiUrl(
+      `/api/orders/${encodeURIComponent(activeReceiptOrderNumber)}/stream?${params.toString()}`
+    );
+
+    let closed = false;
+    const eventSource = new EventSource(streamUrl, { withCredentials: true });
+
+    const handleOrderEvent = (evt: MessageEvent) => {
+      if (closed || typeof evt.data !== 'string') return;
+      try {
+        const parsed = JSON.parse(evt.data) as { order?: OrderReceipt };
+        if (parsed.order?.orderNumber === activeReceiptOrderNumber) {
+          setReceipt(parsed.order);
+          try {
+            saveOrderToHistory(parsed.order);
+          } catch {
+            // ignore storage errors
+          }
+        }
+      } catch {
+        // ignore malformed SSE payloads
+      }
+    };
+
+    eventSource.addEventListener('open', () => {
+      if (!closed) setSseConnected(true);
+    });
+    eventSource.addEventListener('order', handleOrderEvent as EventListener);
+    eventSource.addEventListener('error', () => {
+      if (!closed) setSseConnected(false);
+    });
+
+    return () => {
+      closed = true;
+      setSseConnected(false);
+      eventSource.removeEventListener('order', handleOrderEvent as EventListener);
+      eventSource.close();
+    };
+  }, [isOpen, activeReceiptOrderNumber, activeTrackAuth, savedLookup]);
 
   const checkMpesaPaymentStatus = React.useCallback(
     async (
@@ -578,10 +667,82 @@ export function CartDrawer({
         return;
       }
       setReceipt(data.order);
+      setActiveTrackAuth({
+        lookupToken:
+          hasBrowserTokenForCode && savedLookup?.lookupToken
+            ? savedLookup.lookupToken
+            : undefined,
+        verifyPhone: cleanedPhone || data.order.phone,
+      });
+      setNotifyFeedback(null);
     } catch {
       setLookupError('Unable to check order status right now.');
     } finally {
       setLookupLoading(false);
+    }
+  };
+
+  const handleResendOrderNotification = async () => {
+    if (!receipt || notifyLoading) return;
+    const token =
+      activeTrackAuth?.lookupToken ||
+      (savedLookup?.orderNumber === receipt.orderNumber
+        ? savedLookup.lookupToken
+        : undefined);
+    const phone = activeTrackAuth?.verifyPhone || receipt.phone;
+
+    setNotifyLoading(true);
+    setNotifyFeedback(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers['x-lookup-token'] = token;
+      if (phone) headers['x-verify-phone'] = phone;
+
+      const res = await fetch(
+        resolveApiUrl(`/api/orders/${encodeURIComponent(receipt.orderNumber)}/notify`),
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: buildApiHeaders(headers),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        order?: OrderReceipt;
+        events?: Array<{ channel: string; status: string }>;
+        error?: string;
+      };
+      if (!res.ok) {
+        setNotifyFeedback({
+          ok: false,
+          text: data.error ?? 'Could not send order alert right now.',
+        });
+        return;
+      }
+      if (data.order) {
+        setReceipt(data.order);
+        try {
+          saveOrderToHistory(data.order);
+        } catch {
+          // ignore
+        }
+      }
+      const sentChannels = (data.events ?? [])
+        .filter((ev) => ev.status === 'sent')
+        .map((ev) => ev.channel.toUpperCase());
+      setNotifyFeedback({
+        ok: true,
+        text:
+          sentChannels.length > 0
+            ? `Alert sent via ${sentChannels.join(' & ')} and synced live.`
+            : 'Live status synced. Direct SMS/WhatsApp provider keys optional in server env — WhatsApp link ready below.',
+      });
+    } catch {
+      setNotifyFeedback({
+        ok: false,
+        text: 'Network error while syncing order alert.',
+      });
+    } finally {
+      setNotifyLoading(false);
     }
   };
 
@@ -761,14 +922,108 @@ export function CartDrawer({
                         : '8:00 AM – 11:30 AM',
                   etaBadge: receipt.estimatedDelivery ?? 'Scheduled Arrival',
                 }}
-                stage={receipt.status ?? 'dispatched'}
+                stage={receipt.status ?? 'confirmed'}
               />
 
+              {/* Live Stream & Automated SMS / WhatsApp Notification Feed */}
+              <div
+                data-testid="live-notification-status"
+                className="bg-white border border-[#c3e8fb] p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-[#0d2433]">
+                    <Radio className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
+                    <span>Real-Time Tracking</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#0a74b5]">
+                    {sseConnected ? 'Live Updates Active' : 'Order Synced'}
+                  </span>
+                </div>
+
+                {receipt.notificationLog && receipt.notificationLog.length > 0 ? (
+                  <ul className="space-y-1.5 border-t border-[#eef8fe] pt-2">
+                    {receipt.notificationLog.slice(0, 3).map((ev, idx) => (
+                      <li
+                        key={`${ev.channel}-${ev.sentAt}-${idx}`}
+                        className="flex items-start justify-between gap-2 text-[11px] leading-snug text-[#0d2433]/85"
+                      >
+                        <span>
+                          <strong className="uppercase text-[#0a74b5]">
+                            {ev.channel === 'whatsapp'
+                              ? 'WhatsApp'
+                              : ev.channel === 'sms'
+                                ? 'SMS'
+                                : 'Email'}
+                            :
+                          </strong>{' '}
+                          {ev.summary}
+                        </span>
+                        <span className="shrink-0 font-bold text-[#0d2433]/70">
+                          {ev.status === 'sent'
+                            ? 'Sent ✓'
+                            : ev.status === 'queued_whatsapp_link'
+                              ? 'Link Ready'
+                              : ev.status === 'skipped_unconfigured'
+                                ? 'Standby'
+                                : 'Retry'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[11px] text-[#0d2433]/75">
+                    Automated SMS &amp; WhatsApp updates track every stage from cold-store packing to van arrival.
+                  </p>
+                )}
+
+                {notifyFeedback && (
+                  <p
+                    role="status"
+                    className={`text-[11px] font-semibold ${
+                      notifyFeedback.ok ? 'text-[#15803d]' : 'text-[#991b1b]'
+                    }`}
+                  >
+                    {notifyFeedback.text}
+                  </p>
+                )}
+              </div>
+
               <div className="space-y-2 pt-2">
+                <a
+                  href={buildWhatsAppTrackOrderUrl(receipt.orderNumber, {
+                    phone: receipt.phone,
+                    customerName: receipt.customerName,
+                    status: receipt.status,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="track-whatsapp-btn"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold uppercase tracking-wider py-3 px-4 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>Track Real-Time on WhatsApp</span>
+                </a>
+
+                <button
+                  type="button"
+                  disabled={notifyLoading}
+                  onClick={() => void handleResendOrderNotification()}
+                  data-testid="resend-notify-btn"
+                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-white border border-[#c3e8fb] hover:bg-[#dff1fb] disabled:opacity-60 text-[#0d2433] text-xs font-bold uppercase tracking-wider py-2.5 px-4 cursor-pointer transition-colors"
+                >
+                  <Bell className="w-3.5 h-3.5 text-[#0a74b5]" aria-hidden="true" />
+                  <span>
+                    {notifyLoading
+                      ? 'Sending SMS & WhatsApp Alert...'
+                      : 'Resend SMS & WhatsApp Alert'}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     setReceipt(null);
+                    setActiveTrackAuth(null);
                     onClose();
                   }}
                   className="w-full bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider py-3.5 px-4 cursor-pointer transition-colors"
@@ -781,6 +1036,7 @@ export function CartDrawer({
                     type="button"
                     onClick={() => {
                       setReceipt(null);
+                      setActiveTrackAuth(null);
                       onClose();
                       onOpenProfile();
                     }}
@@ -1222,12 +1478,15 @@ export function CartDrawer({
                     id="delivery-zone-select"
                     data-testid="delivery-zone-select"
                     value={selectedZone.id}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextZone = e.target.value as DeliveryZoneId;
                       setForm((prev) => ({
                         ...prev,
-                        deliveryZoneId: e.target.value as DeliveryZoneId,
-                      }))
-                    }
+                        deliveryZoneId: nextZone,
+                      }));
+                      saveDeliveryPrefs({ zoneId: nextZone });
+                      onDeliveryPrefsChange?.(nextZone, selectedWindow.id);
+                    }}
                     className="w-full px-3 py-2 text-xs font-semibold bg-white border border-[#c3e8fb] text-[#0d2433] focus:outline-none focus:ring-2 focus:ring-[#27a8ec] cursor-pointer"
                   >
                     {DELIVERY_ZONES.map((zone) => (
@@ -1258,12 +1517,14 @@ export function CartDrawer({
                           role="radio"
                           aria-checked={isSelected}
                           data-testid={`delivery-window-${win.id}`}
-                          onClick={() =>
+                          onClick={() => {
                             setForm((prev) => ({
                               ...prev,
                               deliveryWindowId: win.id,
-                            }))
-                          }
+                            }));
+                            saveDeliveryPrefs({ windowId: win.id });
+                            onDeliveryPrefsChange?.(selectedZone.id, win.id);
+                          }}
                           className={`p-2 text-left border transition-all cursor-pointer flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-[#27a8ec] ${
                             isSelected
                               ? 'bg-[#0d2433] border-[#0d2433] text-white shadow-sm'
@@ -1463,9 +1724,11 @@ export function CartDrawer({
                         maxLength={240}
                         autoComplete="street-address"
                         value={form.address}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, address: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const nextAddress = e.target.value;
+                          setForm((prev) => ({ ...prev, address: nextAddress }));
+                          saveDeliveryPrefs({ address: nextAddress });
+                        }}
                         placeholder="Estate, road or building landmark"
                         className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-[#eef8fe]/55 border border-[#c3e8fb] text-[#0d2433] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#27a8ec]"
                       />

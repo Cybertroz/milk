@@ -20,6 +20,7 @@ const IMAGE_DIMENSIONS_BY_PATH: Record<string, ImageDimension> = {
   '/assets/aistudio/5litre-removebg-preview__1__8281a889.webp': { width: 408, height: 612 },
   '/assets/aistudio/DSC_0127_fbb33261.webp': { width: 1400, height: 724 },
   '/assets/aistudio/edit_21_017b5c23.webp': { width: 1400, height: 933 },
+  '/assets/aistudio/hero_lineup_poster.webp': { width: 1280, height: 720 },
   '/assets/aistudio/IMG_0389_4e8dfba6.webp': { width: 1400, height: 933 },
   '/assets/aistudio/IMG_0398_1317e502.webp': { width: 1400, height: 933 },
   '/assets/aistudio/IMG_0408__2__4b74aca0.webp': { width: 1400, height: 933 },

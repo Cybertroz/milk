@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ABOUT_NAV_ITEMS,
+  CORE_VALUES,
   CUSTOMER_TESTIMONIALS,
   FARMER_VOICE,
   GALLERY_ITEMS,
   MANAGERS_MESSAGE,
   MEDIA_ARTICLES,
+  MISSION_STATEMENT,
+  PARTNERSHIP_MILESTONES,
+  VISION_STATEMENT,
 } from '../content/dairyContent';
 import {
   DELIVERY_WINDOWS,
@@ -226,11 +230,18 @@ test('Kenyan phone validation and WhatsApp URL builder work reliably', () => {
 
 test('flavour card grouping consolidates sizes cleanly per flavour and provides accent colors', () => {
   const allGroups = getFlavourCardGroups(PRODUCTS, 'all');
-  assert.equal(allGroups.length, 5);
+  assert.equal(allGroups.length, 6);
   assert.deepEqual(
     allGroups.map((g) => g.flavour),
-    ['strawberry', 'vanilla', 'lemon-biscuit', 'passion', 'long-life-milk']
+    ['strawberry', 'vanilla', 'lemon-biscuit', 'passion', 'long-life-milk', 'lala-plain']
   );
+
+  const lala = PRODUCTS.find((p) => p.id === 'lala-plain-1l');
+  assert.ok(lala, 'Expected Limuru Fresh Lala Plain 1L SKU in PRODUCTS');
+  assert.equal(lala.priceKes, 160);
+  assert.equal(lala.size, '1L');
+  const lalaNutrition = getProductNutritionStorage(lala);
+  assert.match(lalaNutrition.ingredients, /no added sugar/i);
 
   const strawberry = allGroups.find((g) => g.flavour === 'strawberry')!;
   assert.equal(strawberry.defaultProduct.size, '500ml');
@@ -251,6 +262,21 @@ test('About navigation excludes Farmer Services and Certifications and keeps Man
   );
   assert.ok(ABOUT_NAV_ITEMS.every((item) => item.route === 'about'));
   assert.equal(ABOUT_NAV_ITEMS[0].id, 'managers-message');
+  assert.ok(ABOUT_NAV_ITEMS.some((item) => item.id === 'partnerships'));
+});
+
+test('Vision, Mission, 6 Core Values, and 1962-2025 Partnerships match cooperative direction', () => {
+  assert.match(VISION_STATEMENT.statement, /home of excellence in dairy value chain/i);
+  assert.match(MISSION_STATEMENT.statement, /maximize members’ returns/i);
+  assert.deepEqual(
+    CORE_VALUES.map((v) => v.name),
+    ['Integrity', 'Accountability', 'Teamwork', 'Passion', 'Efficiency', 'Customer focus']
+  );
+  assert.equal(PARTNERSHIP_MILESTONES.length, 11);
+  assert.equal(PARTNERSHIP_MILESTONES[0].year, '2025');
+  assert.match(PARTNERSHIP_MILESTONES[0].purpose, /121 Kwh/i);
+  assert.equal(PARTNERSHIP_MILESTONES[PARTNERSHIP_MILESTONES.length - 1].year, '1962');
+  assert.equal(PARTNERSHIP_MILESTONES[PARTNERSHIP_MILESTONES.length - 1].partner, 'UNICEF');
 });
 
 test('Gallery excludes SKU product cutouts and includes all documentary & CSR photographs', () => {

@@ -567,25 +567,38 @@ export function ShopPage({
                   <div className="p-7 flex-1 bg-white flex flex-col justify-between gap-5">
                     <div>
                       <h3 className="text-lg font-bold text-[#0d2433]">
-                        Bulk Pasteurized Milk
+                        Lala Plain &amp; Bulk Pasteurized Milk
                       </h3>
                       <p className="text-base text-[#1b394d] mt-2.5 leading-relaxed">
-                        Freshly pasteurized whole milk supplied in bulk hygienic
-                        dispensers and cans for schools, hotels, bakeries, and
-                        institutional kitchens.
+                        Naturally smooth 1L Limuru Fresh Lala Plain fermented milk for
+                        homes, alongside bulk pasteurized milk dispensers and cans for
+                        schools, hotels, and kitchens.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShopMode('wholesale');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0a74b5] hover:text-[#0d2433] transition-colors cursor-pointer self-start"
-                    >
-                      <span>Open Bulk Quote Estimator</span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const lala = PRODUCTS.find((p) => p.id === 'lala-plain-1l');
+                          if (lala) onAddToCart(lala, e.currentTarget);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0d2433] hover:bg-[#0a74b5] text-white px-3.5 py-2 min-h-[40px] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Add Lala 1L · KES 160</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShopMode('wholesale');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0a74b5] hover:text-[#0d2433] transition-colors cursor-pointer min-h-[40px]"
+                      >
+                        <span>Bulk Quote Estimator</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </article>
 

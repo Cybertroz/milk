@@ -13,10 +13,9 @@ const ABOUT_SECTION_ALIASES: Record<string, string> = {
   'vision-values': 'vision-values',
   vision: 'vision-values',
   values: 'vision-values',
-  'strategic-plan': 'strategic-plan',
-  objectives: 'strategic-plan',
-  strategy: 'strategic-plan',
-  history: 'history',
+  'farm-to-cup': 'farm-to-cup',
+  partnerships: 'partnerships',
+  partners: 'partnerships',
 };
 
 export function parseHashRoute(hash: string): ParsedHashRoute {

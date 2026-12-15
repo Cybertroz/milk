@@ -182,6 +182,41 @@ export async function sendOrderConfirmationEmail(
   }
 }
 
+export async function sendOrderStatusUpdateEmail(
+  order: OrderReceipt,
+  stageLabel: string,
+  detailMessage: string
+): Promise<{ sent: boolean }> {
+  const config = resolveSmtpConfig();
+  if (!config.configured || !order.customerEmail) {
+    return { sent: false };
+  }
+
+  try {
+    const transporter = getTransporter(config);
+    await transporter.sendMail({
+      from: config.from,
+      to: order.customerEmail,
+      subject: `Order #${order.orderNumber} Update: ${stageLabel} — Limuru Dairy Co-op`,
+      text: [
+        `Hello ${order.customerName},`,
+        ``,
+        `Your order #${order.orderNumber} is now: ${stageLabel}`,
+        detailMessage,
+        ``,
+        `Corridor: ${order.deliveryZoneLabel || 'Limuru & Kiambu'}`,
+        `Arrival Window: ${order.deliveryWindowLabel || 'Morning Route'}`,
+        `Total: KES ${order.totalKes} (${order.paymentMethod.toUpperCase()})`,
+        ``,
+        `Track live anytime via WhatsApp (0713-833814) by sending: TRACK ${order.orderNumber}`,
+      ].join('\n'),
+    });
+    return { sent: true };
+  } catch {
+    return { sent: false };
+  }
+}
+
 export async function sendQuoteConfirmationEmail(
   toEmail: string,
   quote: BulkQuoteReceipt

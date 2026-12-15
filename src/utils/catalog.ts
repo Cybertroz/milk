@@ -308,6 +308,20 @@ export const PRODUCTS: Product[] = [
     image: UPLOADED_ASSETS.vanilla5L,
     description: 'Bulk 5-litre catering pack for events, schools, and kitchens.',
   },
+  // Limuru Fresh Lala Plain 1L
+  {
+    id: 'lala-plain-1l',
+    name: 'Limuru Fresh Lala Plain',
+    brand: 'Limuru Fresh',
+    flavour: 'lala-plain',
+    flavourLabel: 'Lala Plain',
+    size: '1L',
+    litres: 1.0,
+    priceKes: 160,
+    image: UPLOADED_ASSETS.lalaPlain1L,
+    description: 'Naturally thick, smooth, and creamy cultured highland Lala fermented milk.',
+    glowColor: 'rgba(14, 165, 233, 0.28)',
+  },
 ];
 
 export const SHOWCASE_PRODUCTS: Product[] = PRODUCTS.filter(
@@ -365,6 +379,7 @@ export const FLAVOUR_TABS: Array<{ key: FlavourKey; label: string }> = [
   { key: 'lemon-biscuit', label: 'Lemon Biscuit' },
   { key: 'passion', label: 'Passion' },
   { key: 'long-life-milk', label: 'Long Life Milk' },
+  { key: 'lala-plain', label: 'Lala Plain' },
 ];
 
 export const SIZE_FILTERS: Array<'all' | SizeLabel> = [
@@ -656,7 +671,25 @@ export function getProductNutritionStorage(
     };
   }
 
-  const flavourNote: Record<Exclude<FlavourKey, 'all' | 'long-life-milk'>, string> = {
+  if (product.flavour === 'lala-plain') {
+    return {
+      servingBasis: 'Per 100ml serving',
+      energyKcal: 72,
+      proteinG: '3.4g',
+      carbsG: '4.9g',
+      fatG: '3.5g',
+      calciumMg: 124,
+      shelfLife: '14–21 days chilled',
+      storageTemp: 'Keep refrigerated at 2°C – 6°C',
+      storageCare:
+        'Maintain continuous cold-chain below 6°C. Shake gently before pouring. Consume within 48 hours of opening.',
+      ingredients:
+        '100% fresh pasteurized Limuru whole cow milk and live lactic starter cultures (no added sugar).',
+      certifications: [...baseCertifications, 'Live Probiotic Cultures'],
+    };
+  }
+
+  const flavourNote: Record<Exclude<FlavourKey, 'all' | 'long-life-milk' | 'lala-plain'>, string> = {
     strawberry: 'natural strawberry fruit puree, cane sugar, and live yoghurt cultures.',
     vanilla: 'natural vanilla extract, cane sugar, and live probiotic cultures.',
     'lemon-biscuit': 'zesty lemon-biscuit flavouring, cane sugar, and live yoghurt cultures.',
@@ -664,7 +697,7 @@ export function getProductNutritionStorage(
   };
 
   const nutritionStats: Record<
-    Exclude<FlavourKey, 'all' | 'long-life-milk'>,
+    Exclude<FlavourKey, 'all' | 'long-life-milk' | 'lala-plain'>,
     { kcal: number; protein: string; carbs: string; fat: string; calcium: number }
   > = {
     strawberry: { kcal: 84, protein: '3.4g', carbs: '11.4g', fat: '2.8g', calcium: 118 },
@@ -1054,6 +1087,33 @@ export function buildWhatsAppOrderUrl(
   return `https://wa.me/${WHATSAPP_NUMBER_E164}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
+export function buildWhatsAppTrackOrderUrl(
+  orderNumber: string,
+  options?: {
+    phone?: string;
+    customerName?: string;
+    status?: OrderReceipt['status'];
+  }
+): string {
+  const cleanOrderNumber = sanitizeTextInput(orderNumber, 24).toUpperCase();
+  const cleanPhone = sanitizeTextInput(options?.phone, 32);
+  const cleanName = sanitizeTextInput(options?.customerName, 80);
+
+  const lines = [`TRACK ${cleanOrderNumber}`];
+  if (cleanName) {
+    lines.push(`Name: ${cleanName}`);
+  }
+  if (cleanPhone) {
+    lines.push(`Phone: ${cleanPhone}`);
+  }
+  if (options?.status) {
+    lines.push(`Last known stage: ${options.status}`);
+  }
+  lines.push('Please send real-time dispatch & cold-chain van updates for my order.');
+
+  return `https://wa.me/${WHATSAPP_NUMBER_E164}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
 function generateClientSafeOrderSuffix(): string {
   const buf = new Uint32Array(1);
   if (typeof globalThis.crypto?.getRandomValues === 'function') {
@@ -1109,6 +1169,7 @@ export const FLAVOUR_ACCENT_COLORS: Record<Exclude<FlavourKey, 'all'>, string> =
   'lemon-biscuit': '#16a34a',
   passion: '#9333ea',
   'long-life-milk': '#0a74b5',
+  'lala-plain': '#0284c7',
 };
 
 export function getFlavourAccentColor(flavour: FlavourKey): string {
@@ -1131,6 +1192,7 @@ const FLAVOUR_ORDER: Array<Exclude<FlavourKey, 'all'>> = [
   'lemon-biscuit',
   'passion',
   'long-life-milk',
+  'lala-plain',
 ];
 
 export function getFlavourCardGroups(

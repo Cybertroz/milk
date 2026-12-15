@@ -63,9 +63,18 @@ import {
 } from './src/utils/serverSecurity.ts';
 import {
   resolveSmtpConfig,
-  sendOrderConfirmationEmail,
   sendVerificationOtpEmail,
 } from './src/utils/mailer.ts';
+import {
+  buildOrderStageNotificationCopy,
+  dispatchAutomatedOrderNotifications,
+  extractOrderNumberFromWhatsAppText,
+  resolveNotificationConfig,
+  sendMetaWhatsAppText,
+  verifyMetaWebhookSignature,
+  type OrderNotificationTrigger,
+} from './src/utils/notifications.ts';
+import { orderRealtimeHub } from './src/utils/orderRealtime.ts';
 import {
   extractSafeHiggsfieldVideoUrl,
   resolveHiggsfieldConfig,
@@ -313,7 +322,15 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.set('etag', false);
-app.use(compression({ threshold: 512 }));
+app.use(
+  compression({
+    threshold: 512,
+    filter: (req, res) => {
+      if (req.path.endsWith('/stream')) return false;
+      return compression.filter(req, res);
+    },
+  })
+);
 
 // Security headers across all HTTP responses (preserves preview iframe rendering)
 app.use((req, res, next) => {
@@ -326,7 +343,7 @@ app.use((req, res, next) => {
   for (const [name, value] of Object.entries(secHeaders)) {
     res.setHeader(name, value);
   }
-  if (req.path.startsWith('/api/')) {
+  if (req.path.startsWith('/api/') && !req.path.endsWith('/stream')) {
     res.setHeader('Cache-Control', 'no-store');
   }
   next();
@@ -340,7 +357,15 @@ app.use((req, res, next) => {
   return next();
 });
 
-app.use(express.json({ limit: '32kb', strict: true }));
+app.use(
+  express.json({
+    limit: '32kb',
+    strict: true,
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  })
+);
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'limuru-dairy-api' });
@@ -351,14 +376,52 @@ app.get('/api/system/capabilities', (req, res) => {
   const smtp = resolveSmtpConfig();
   const mpesa = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
   const higgsfield = resolveHiggsfieldConfig(process.env);
+  const notifConfig = resolveNotificationConfig(process.env);
   return res.json({
     smtpConfigured: smtp.configured,
     mpesaConfigured: mpesa.isConfigured,
     mpesaEnv: mpesa.env,
     firebaseConfigured: true,
     higgsfieldConfigured: higgsfield.isConfigured,
+    smsConfigured: Boolean(notifConfig.smsProvider),
+    whatsappConfigured: Boolean(notifConfig.whatsappProvider),
   });
 });
+
+async function notifyAndPersistOrderEvent(
+  orderNumber: string,
+  trigger: OrderNotificationTrigger,
+  appUrl: string | undefined,
+  reason: 'created' | 'payment_updated' | 'status_updated' | 'notification_dispatched'
+) {
+  const store = await readStore();
+  const current = store.orders.find((o) => o.orderNumber === orderNumber);
+  if (!current) return null;
+
+  const publicBefore = toPublicOrderReceipt(current);
+  const { events, whatsappTrackUrl } = await dispatchAutomatedOrderNotifications(
+    publicBefore,
+    trigger,
+    { appUrl }
+  );
+
+  const updatedPublic = await updateStore((latestStore) => {
+    const target = latestStore.orders.find((o) => o.orderNumber === orderNumber);
+    if (!target) return null;
+    const existingLog = Array.isArray(target.notificationLog)
+      ? target.notificationLog
+      : [];
+    target.notificationLog = [...events, ...existingLog].slice(0, 12);
+    return toPublicOrderReceipt(target);
+  });
+
+  const finalOrder = updatedPublic ?? {
+    ...publicBefore,
+    notificationLog: events,
+  };
+  orderRealtimeHub.publish(orderNumber, finalOrder, reason);
+  return { order: finalOrder, whatsappTrackUrl, events };
+}
 
 // Check current signed-in email session
 app.get('/api/auth/me', (req, res) => {
@@ -538,6 +601,7 @@ app.post(
           persisted: true,
           orderNumber: generateSecureOrderNumber(),
         });
+        created.statusUpdatedAt = new Date().toISOString();
         store.orders.unshift({ ...created, lookupTokenHash });
         if (store.orders.length > MAX_STORED_ORDERS) {
           store.orders.length = MAX_STORED_ORDERS;
@@ -545,7 +609,18 @@ app.post(
         return created;
       });
 
-      return res.status(201).json({ order: receipt, lookupToken });
+      const notified = await notifyAndPersistOrderEvent(
+        receipt.orderNumber,
+        'confirmed',
+        getRequestPublicOrigin(req),
+        'created'
+      );
+
+      return res.status(201).json({
+        order: notified?.order ?? receipt,
+        lookupToken,
+        whatsappTrackUrl: notified?.whatsappTrackUrl,
+      });
     } catch {
       return res.status(500).json({ error: 'Unable to save order right now.' });
     }
@@ -612,6 +687,217 @@ app.get(
     }
   }
 );
+
+// Real-Time Server-Sent Events (SSE) stream for live order status & notification sync
+app.get('/api/orders/:orderNumber/stream', async (req, res) => {
+  try {
+    const orderNumber = String(req.params.orderNumber || '')
+      .trim()
+      .toUpperCase();
+    if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
+      return res.status(400).json({ error: 'Invalid order reference format.' });
+    }
+
+    const providedToken = req.query.token ?? req.get('x-lookup-token');
+    const providedPhone = req.query.phone ?? req.get('x-verify-phone');
+
+    const store = await readStore();
+    const found = store.orders.find((o) => o.orderNumber === orderNumber);
+    if (
+      !found ||
+      !verifyRecordAccess({
+        storedPhone: found.phone,
+        storedTokenHash: found.lookupTokenHash,
+        providedPhone,
+        providedToken,
+      })
+    ) {
+      return res.status(403).json({ error: 'Order tracking access denied.' });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (payload: unknown) => {
+      res.write(`event: order\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    writeEvent({
+      order: toPublicOrderReceipt(found),
+      reason: 'initial',
+      timestamp: new Date().toISOString(),
+    });
+
+    const unsubscribe = orderRealtimeHub.subscribe(orderNumber, (payload) => {
+      writeEvent(payload);
+    });
+
+    const heartbeat = setInterval(() => {
+      res.write(': ping\n\n');
+    }, 25_000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+    return;
+  } catch {
+    if (!res.headersSent) {
+      return res.status(500).json({ error: 'Unable to open live tracking stream.' });
+    }
+    res.end();
+    return;
+  }
+});
+
+// Trigger on-demand SMS/WhatsApp/Email status sync notification for a verified order owner
+app.post(
+  '/api/orders/:orderNumber/notify',
+  enforceRateLimit(writeLimiter),
+  async (req, res) => {
+    try {
+      if (!verifyMutationOrigin(req)) {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
+      const orderNumber = String(req.params.orderNumber || '')
+        .trim()
+        .toUpperCase();
+      if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
+        return res.status(400).json({ error: 'Invalid order reference format.' });
+      }
+
+      const providedToken = req.query.token ?? req.get('x-lookup-token');
+      const providedPhone = req.query.phone ?? req.get('x-verify-phone');
+
+      const store = await readStore();
+      const found = store.orders.find((o) => o.orderNumber === orderNumber);
+      if (
+        !found ||
+        !verifyRecordAccess({
+          storedPhone: found.phone,
+          storedTokenHash: found.lookupTokenHash,
+          providedPhone,
+          providedToken,
+        })
+      ) {
+        return res.status(404).json({ error: 'Order reference could not be verified.' });
+      }
+
+      const notified = await notifyAndPersistOrderEvent(
+        orderNumber,
+        'manual_sync',
+        getRequestPublicOrigin(req),
+        'notification_dispatched'
+      );
+
+      if (!notified) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
+
+      return res.json({
+        ok: true,
+        order: notified.order,
+        whatsappTrackUrl: notified.whatsappTrackUrl,
+        events: notified.events,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Unable to send notification right now.' });
+    }
+  }
+);
+
+// Real-Time WhatsApp Business Cloud API Bot Webhook (Meta Verification Challenge)
+app.get('/api/whatsapp/webhook', (req, res) => {
+  const config = resolveNotificationConfig(process.env);
+  const mode = String(req.query['hub.mode'] || '');
+  const token = String(req.query['hub.verify_token'] || '');
+  const challenge = String(req.query['hub.challenge'] || '');
+
+  if (
+    mode === 'subscribe' &&
+    config.waVerifyToken &&
+    timingSafeEqualAscii(token, config.waVerifyToken)
+  ) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.status(200).send(challenge);
+  }
+  return res.status(403).json({ error: 'WhatsApp webhook verification failed.' });
+});
+
+// Real-Time WhatsApp Business Cloud API Incoming Customer Tracking Bot
+app.post('/api/whatsapp/webhook', requireJsonBody, async (req, res) => {
+  try {
+    const config = resolveNotificationConfig(process.env);
+    if (config.waAppSecret) {
+      const rawBody = (req as Request & { rawBody?: Buffer }).rawBody ?? JSON.stringify(req.body);
+      const sig = req.get('x-hub-signature-256');
+      if (!verifyMetaWebhookSignature(rawBody, sig, config.waAppSecret)) {
+        return res.status(403).json({ error: 'Invalid WhatsApp webhook signature.' });
+      }
+    }
+
+    const payload = req.body as {
+      entry?: Array<{
+        changes?: Array<{
+          value?: {
+            messages?: Array<{
+              from?: string;
+              type?: string;
+              text?: { body?: string };
+            }>;
+          };
+        }>;
+      }>;
+    };
+
+    const incomingMessages =
+      payload.entry?.flatMap(
+        (e) => e.changes?.flatMap((c) => c.value?.messages ?? []) ?? []
+      ) ?? [];
+
+    if (incomingMessages.length > 0 && config.whatsappProvider === 'meta_cloud') {
+      const store = await readStore();
+      const origin = getRequestPublicOrigin(req);
+
+      for (const msg of incomingMessages.slice(0, 10)) {
+        const sender254 = normalizeKenyanPhone(msg.from);
+        const textBody = sanitizeTextInput(msg.text?.body, 200);
+        if (!sender254 || !textBody) continue;
+
+        const requestedOrderNo = extractOrderNumberFromWhatsAppText(textBody);
+        const senderOrders = store.orders.filter(
+          (o) => normalizeKenyanPhone(o.phone) === sender254
+        );
+
+        const matchedOrder = requestedOrderNo
+          ? senderOrders.find((o) => o.orderNumber === requestedOrderNo)
+          : senderOrders[0];
+
+        if (matchedOrder) {
+          const copy = buildOrderStageNotificationCopy(
+            toPublicOrderReceipt(matchedOrder),
+            'manual_sync',
+            origin
+          );
+          await sendMetaWhatsAppText(config, sender254, copy.whatsappText).catch(() => {});
+        } else if (requestedOrderNo || /\b(track|status|order)\b/i.test(textBody)) {
+          await sendMetaWhatsAppText(
+            config,
+            sender254,
+            `Limuru Dairy Tracking: We could not match an order linked to your WhatsApp phone (+${sender254}). Reply with your order reference (e.g. TRACK LDF-12345678) from the phone used at checkout, or call 020-2010611.`
+          ).catch(() => {});
+        }
+      }
+    }
+
+    return res.status(200).json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Unable to process WhatsApp webhook.' });
+  }
+});
 
 function getRequestPublicOrigin(req: Request): string | undefined {
   const rawProto = req.get('x-forwarded-proto') || req.protocol || 'https';
@@ -809,14 +1095,14 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
       return res.status(400).json({ error: 'Invalid Daraja callback payload.' });
     }
 
-    await updateStore((store) => {
+    const paidConfirmed = await updateStore((store) => {
       const target = store.orders.find((o) => o.orderNumber === orderNumber);
-      if (!target) return;
+      if (!target) return false;
       if (
         target.mpesaCheckoutRequestId &&
         target.mpesaCheckoutRequestId !== parsed.checkoutRequestId
       ) {
-        return;
+        return false;
       }
 
       if (parsed.isSuccess) {
@@ -826,14 +1112,16 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
         ) {
           target.paymentStatus = 'failed';
           target.paymentMessage = 'Paid amount did not match order total.';
-          return;
+          return false;
         }
         target.paymentStatus = 'paid';
         target.status = 'confirmed';
+        target.statusUpdatedAt = new Date().toISOString();
         if (parsed.mpesaReceiptNumber) {
           target.mpesaReceiptNumber = parsed.mpesaReceiptNumber;
         }
         target.paymentMessage = parsed.resultDesc;
+        return true;
       } else if (parsed.isCancelled) {
         if (target.paymentStatus !== 'paid') {
           target.paymentStatus = 'cancelled';
@@ -843,7 +1131,17 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
         target.paymentStatus = 'failed';
         target.paymentMessage = parsed.resultDesc;
       }
+      return false;
     });
+
+    if (paidConfirmed) {
+      await notifyAndPersistOrderEvent(
+        orderNumber,
+        'payment_paid',
+        getRequestPublicOrigin(req),
+        'payment_updated'
+      );
+    }
 
     return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   } catch {
@@ -902,6 +1200,7 @@ app.get(
               if (queryResult.isSuccess) {
                 record.paymentStatus = 'paid';
                 record.status = 'confirmed';
+                record.statusUpdatedAt = new Date().toISOString();
                 record.paymentMessage = queryResult.resultDesc;
               } else if (queryResult.isCancelled) {
                 if (record.paymentStatus !== 'paid') {
@@ -915,6 +1214,15 @@ app.get(
               return toPublicOrderReceipt(record);
             });
             if (updated) {
+              if (updated.paymentStatus === 'paid') {
+                const notified = await notifyAndPersistOrderEvent(
+                  orderNumber,
+                  'payment_paid',
+                  getRequestPublicOrigin(req),
+                  'payment_updated'
+                );
+                return res.json({ order: notified?.order ?? updated, mode: 'daraja' });
+              }
               return res.json({ order: updated, mode: 'daraja' });
             }
           }
@@ -982,6 +1290,7 @@ app.post(
         if (action === 'confirm') {
           record.paymentStatus = 'paid';
           record.status = 'confirmed';
+          record.statusUpdatedAt = new Date().toISOString();
           record.mpesaReceiptNumber = `SBX${crypto
             .randomBytes(4)
             .toString('hex')
@@ -997,6 +1306,20 @@ app.post(
 
       if (!result) {
         return res.status(404).json({ error: 'Pending M-Pesa order could not be verified.' });
+      }
+
+      if (action === 'confirm') {
+        const notified = await notifyAndPersistOrderEvent(
+          orderNumber,
+          'payment_paid',
+          getRequestPublicOrigin(req),
+          'payment_updated'
+        );
+        return res.json({
+          ok: true,
+          order: notified?.order ?? result,
+          whatsappTrackUrl: notified?.whatsappTrackUrl,
+        });
       }
 
       return res.json({ ok: true, order: result });
@@ -1489,6 +1812,7 @@ app.patch(
       const target = store.orders.find((o) => o.orderNumber === orderNumber);
       if (!target) return null;
       target.status = rawStatus;
+      target.statusUpdatedAt = new Date().toISOString();
       if (est) target.estimatedDelivery = est;
       return toPublicOrderReceipt(target);
     });
@@ -1496,7 +1820,18 @@ app.patch(
     if (!updated) {
       return res.status(404).json({ error: 'Order not found.' });
     }
-    return res.json({ order: updated });
+
+    const notified = await notifyAndPersistOrderEvent(
+      orderNumber,
+      rawStatus,
+      getRequestPublicOrigin(req),
+      'status_updated'
+    );
+
+    return res.json({
+      order: notified?.order ?? updated,
+      notificationEvents: notified?.events ?? [],
+    });
   }
 );
 

@@ -5,6 +5,7 @@ import {
   Clock,
   Mail,
   MapPin,
+  MessageCircle,
   Package,
   Phone,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
 import type { AuthUser, OrderReceipt } from '../types/dairy.ts';
 import {
   PRODUCTS,
+  buildWhatsAppTrackOrderUrl,
   getTrayPieceCount,
 } from '../utils/catalog.ts';
 import {
@@ -402,14 +404,18 @@ export function UserProfileModal({
                               ? 'bg-[#16a34a]/15 text-[#15803d] border border-[#16a34a]/30'
                               : order.status === 'dispatched'
                                 ? 'bg-[#0a74b5]/15 text-[#0a74b5] border border-[#0a74b5]/30'
-                                : 'bg-[#eef8fe] text-[#0d2433] border border-[#c3e8fb]'
+                                : order.status === 'packing'
+                                  ? 'bg-[#dff1fb] text-[#0d2433] border border-[#8fd5f7]'
+                                  : 'bg-[#eef8fe] text-[#0d2433] border border-[#c3e8fb]'
                           }`}
                         >
                           {order.status === 'delivered'
                             ? 'Delivered ✓'
                             : order.status === 'dispatched'
                               ? 'Out for Delivery'
-                              : 'Order Confirmed'}
+                              : order.status === 'packing'
+                                ? 'Cold-Store Packing'
+                                : 'Order Confirmed'}
                         </span>
                         <div className="text-right text-[11px] text-[#0d2433]/60 flex items-center gap-1">
                           <Calendar className="w-3 h-3 text-[#0a74b5]" />
@@ -490,15 +496,31 @@ export function UserProfileModal({
                         </strong>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleReorderOrder(order)}
-                        data-testid={`reorder-btn-${order.orderNumber}`}
-                        className="btn-shine inline-flex items-center justify-center gap-1.5 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-[11px] font-bold uppercase tracking-wider px-3.5 py-2 cursor-pointer transition-colors"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Re-order Items</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={buildWhatsAppTrackOrderUrl(order.orderNumber, {
+                            phone: order.phone,
+                            customerName: order.customerName,
+                            status: order.status,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`whatsapp-track-btn-${order.orderNumber}`}
+                          className="inline-flex items-center justify-center gap-1.5 bg-[#16a34a] hover:bg-[#15803d] text-white text-[11px] font-bold uppercase tracking-wider px-3.5 py-2 transition-colors"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>Track on WhatsApp</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleReorderOrder(order)}
+                          data-testid={`reorder-btn-${order.orderNumber}`}
+                          className="btn-shine inline-flex items-center justify-center gap-1.5 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-[11px] font-bold uppercase tracking-wider px-3.5 py-2 cursor-pointer transition-colors"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Re-order Items</span>
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );

@@ -4,7 +4,8 @@ export type FlavourKey =
   | 'vanilla'
   | 'lemon-biscuit'
   | 'passion'
-  | 'long-life-milk';
+  | 'long-life-milk'
+  | 'lala-plain';
 
 export type SizeLabel =
   | '100ml'
@@ -135,6 +136,15 @@ export interface CheckoutFormData {
   orderFrequency?: 'one-time' | 'weekly';
 }
 
+export interface NotificationDispatchEvent {
+  channel: 'sms' | 'whatsapp' | 'email';
+  status: 'sent' | 'queued_whatsapp_link' | 'skipped_unconfigured' | 'failed';
+  provider: string;
+  recipientMasked?: string;
+  summary: string;
+  sentAt: string;
+}
+
 export interface OrderReceipt {
   orderNumber: string;
   customerName: string;
@@ -146,6 +156,7 @@ export interface OrderReceipt {
   deliveryWindowId?: DeliveryWindowId;
   deliveryWindowLabel?: string;
   status?: 'confirmed' | 'packing' | 'dispatched' | 'delivered';
+  statusUpdatedAt?: string;
   estimatedDelivery?: string;
   paymentMethod: 'mpesa' | 'cash';
   paymentStatus?: 'pending' | 'paid' | 'failed' | 'cancelled';
@@ -153,6 +164,7 @@ export interface OrderReceipt {
   mpesaMerchantRequestId?: string;
   mpesaReceiptNumber?: string;
   paymentMessage?: string;
+  notificationLog?: NotificationDispatchEvent[];
   items: Array<{
     name: string;
     size: SizeLabel;
