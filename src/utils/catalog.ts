@@ -1080,7 +1080,11 @@ export function buildWhatsAppOrderUrl(
   }
   if (customer?.paymentMethod) {
     lines.push(
-      `Payment: ${customer.paymentMethod === 'mpesa' ? 'M-Pesa' : 'Cash on delivery'}`
+      `Payment: ${
+        customer.paymentMethod === 'mpesa'
+          ? 'M-Pesa (Buy Goods Till)'
+          : 'Cash on delivery'
+      }`
     );
   }
 

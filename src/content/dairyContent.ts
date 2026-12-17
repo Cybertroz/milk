@@ -35,7 +35,7 @@ export const ABOUT_NAV_ITEMS = [
 
 export const MANAGERS_MESSAGE = {
   eyebrow: 'Message from the General Manager',
-  name: 'Samuel Karanja',
+  name: 'Veronica Gichane',
   heading: 'LIMURU DAIRY FARMERS COOP SOCIETY VISION BEARER',
   quote:
     '“Our cooperative belongs to 11,850 smallholder dairy families across Limuru and Kiambu. Over 82% of net dairy revenue goes straight back to farmers through punctual twice-monthly payouts.”',
@@ -48,9 +48,9 @@ export const MANAGERS_MESSAGE = {
     { label: 'Farmer Payout Cadence', value: 'Twice Monthly' },
     { label: 'Village Chilled Centres', value: '38 Hubs' },
   ],
-  role: 'Samuel Karanja · General Manager, Limuru Dairy Farmers Co-op',
+  role: 'Veronica Gichane · General Manager, Limuru Dairy Farmers Co-op',
   image: ASSET_IMAGES.managerPortrait,
-  imageAlt: 'Samuel Karanja, General Manager of Limuru Dairy Farmers Co-operative Society',
+  imageAlt: 'Veronica Gichane, General Manager of Limuru Dairy Farmers Co-operative Society',
   caption: 'Maziwa House Headquarters · Limuru Town',
 };
 
@@ -813,7 +813,7 @@ export const MEDIA_ARTICLES = [
     summary: 'Limuru Dairy recognized for achieving the highest percentage rate member payment return in Kiambu County.',
     body: [
       'During cooperative celebrations, Limuru Dairy Farmers’ Co-operative Society received top honours for transparent cooperative governance and member return rates.',
-      'General Manager Samuel Karanja and board representatives accepted the award, thanking our 11,850 dedicated smallholder farmers for their unwavering commitment to quality dairy.',
+      'General Manager Veronica Gichane and board representatives accepted the award, thanking our 11,850 dedicated smallholder farmers for their unwavering commitment to quality dairy.',
     ],
     image: ASSET_IMAGES.stageHandshake,
   },

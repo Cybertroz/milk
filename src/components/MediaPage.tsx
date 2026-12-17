@@ -1,9 +1,13 @@
 import React from 'react';
 import { Mail } from 'lucide-react';
-import { MEDIA_ARTICLES } from '../content/dairyContent';
+import { useSiteContent } from '../context/SiteContentContext';
 import { ResilientImage } from './BrandMark';
+import { CustomModulesSection } from './CustomModulesSection';
 
 export function MediaPage() {
+  const { siteContent } = useSiteContent();
+  const visibleArticles = siteContent.mediaArticles.filter((a) => a.visible !== false);
+
   return (
     <div className="animate-page-in bg-white">
       <section className="bg-[#eef8fe] py-10 sm:py-14">
@@ -18,9 +22,11 @@ export function MediaPage() {
         </div>
       </section>
 
+      <CustomModulesSection page="media" placement="top" />
+
       <section className="py-10 sm:py-14 lg:py-16">
         <div className="site-container space-y-8 sm:space-y-12">
-          {MEDIA_ARTICLES.map((article) => (
+          {visibleArticles.map((article) => (
             <article
               key={article.id}
               className="cv-section group layout-split-5-7 gap-6 sm:gap-8 rounded-2xl border border-[#c3e8fb] bg-[#f7fbff] hover:border-[#27a8ec] p-4 sm:p-8 lg:p-9 shadow-[0_18px_48px_-28px_rgba(13,36,51,0.16)] transition-all duration-300"

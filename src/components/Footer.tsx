@@ -1,6 +1,7 @@
 import React from 'react';
 import { Globe, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 import type { ContactTopic, PageRoute } from '../types/dairy';
+import { useSiteContent } from '../context/SiteContentContext';
 import { LimuruDairyLogo } from './BrandMark';
 import type { LegalPolicyTab } from './LegalPolicyModal';
 
@@ -11,6 +12,9 @@ interface FooterProps {
 }
 
 export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) {
+  const { siteContent } = useSiteContent();
+  const f = siteContent.footer;
+
   return (
     <footer
       id="footer-contact"
@@ -22,8 +26,7 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
           <div className="space-y-5">
             <LimuruDairyLogo />
             <p className="text-xs sm:text-sm text-[#0d2433]/80 leading-relaxed">
-              Limuru Dairy Farmers’ Co-operative Society Ltd. Wholly owned by
-              11,850 smallholder dairy farmers in Kiambu County since 1962.
+              {f.summary}
             </p>
             <div>
               <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5] mb-3">
@@ -167,7 +170,7 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
                   }}
                   className="hover:text-[#0a74b5] transition-colors font-bold text-[#0a74b5]"
                 >
-                  Dispatch Admin &amp; Drive
+                  Site cPanel &amp; Dispatch Admin
                 </a>
               </li>
             </ul>
@@ -182,9 +185,9 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
               <div className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#0a74b5] shrink-0 mt-1" aria-hidden="true" />
                 <div>
-                  <strong className="block text-[#0d2433]">Maziwa House, 4th Floor</strong>
-                  <span>P.O. Box 8-00217, Limuru</span>
-                  <span className="block">Kiambu County, Kenya</span>
+                  <strong className="block text-[#0d2433]">{f.addressLine1}</strong>
+                  <span>{f.addressLine2}</span>
+                  <span className="block">{f.addressLine3}</span>
                 </div>
               </div>
             </address>
@@ -207,43 +210,43 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
             <ul className="space-y-2.5 text-sm text-[#0d2433]/85">
               <li className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-[#0a74b5] shrink-0" aria-hidden="true" />
-                <a href="tel:0202010611" className="hover:text-[#0a74b5] tabular-nums">
-                  Tel: 020-2010611
+                <a href={`tel:${f.phoneLabel.replace(/[^+\d]/g, '')}`} className="hover:text-[#0a74b5] tabular-nums">
+                  Tel: {f.phoneLabel}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-[#0a74b5] shrink-0" aria-hidden="true" />
-                <a href="tel:+254713833814" className="hover:text-[#0a74b5] tabular-nums">
-                  Cell: 0713-833814
+                <a href={`tel:${f.cellLabel.replace(/[^+\d]/g, '')}`} className="hover:text-[#0a74b5] tabular-nums">
+                  Cell: {f.cellLabel}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#0a74b5] shrink-0" aria-hidden="true" />
                 <a
-                  href="mailto:limurudairy@gmail.com"
+                  href={`mailto:${f.emailPrimary}`}
                   className="hover:text-[#0a74b5] break-all"
                 >
-                  limurudairy@gmail.com
+                  {f.emailPrimary}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#0a74b5] shrink-0" aria-hidden="true" />
                 <a
-                  href="mailto:info@limurudairy.co.ke"
+                  href={`mailto:${f.emailSecondary}`}
                   className="hover:text-[#0a74b5] break-all"
                 >
-                  info@limurudairy.co.ke
+                  {f.emailSecondary}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Globe className="w-4 h-4 text-[#0a74b5] shrink-0" aria-hidden="true" />
                 <a
-                  href="https://www.limurudairy.co.ke"
+                  href={`https://${f.websiteLabel.replace(/^https?:\/\//i, '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-[#0a74b5]"
                 >
-                  www.limurudairy.co.ke
+                  {f.websiteLabel}
                 </a>
               </li>
             </ul>

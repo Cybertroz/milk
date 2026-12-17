@@ -28,7 +28,7 @@ export function LimuruDairyLogo({
             alt="Limuru Fresh Co-operative logo"
             width={1844}
             height={1141}
-            decoding="sync"
+            decoding="async"
             loading="eager"
             fetchPriority="high"
             onError={() => setLogoFailed(true)}
@@ -341,7 +341,7 @@ export function CooperativeTrustMarksStrip({
     <section
       data-testid="cooperative-trust-marks"
       aria-label="Certified cooperative marks and brands"
-      className="bg-[#eef8fe]/80 border-y border-[#c3e8fb] py-8 sm:py-10"
+      className="cv-section bg-[#eef8fe]/80 border-y border-[#c3e8fb] py-8 sm:py-10"
     >
       <div className="site-container space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

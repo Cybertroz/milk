@@ -185,7 +185,19 @@ export function isSensitiveHiddenPath(
   }
   if (
     segments[0] === 'data' ||
+    segments[0] === 'wordpress' ||
+    (!options?.allowViteDevCache && segments[0] === 'src' && segments[1] !== 'assets') ||
+    (!options?.allowViteDevCache &&
+      (normalized === '/firebase-applet-config.json' ||
+        normalized === '/firebase-blueprint.json')) ||
     normalized === '/server.ts' ||
+    normalized === '/vite.config.ts' ||
+    normalized === '/firestore.rules' ||
+    normalized === '/security_spec.md' ||
+    normalized === '/api/index.ts' ||
+    normalized === '/vercel.json' ||
+    normalized === '/eslint.config.mjs' ||
+    normalized === '/metadata.json' ||
     normalized === '/package.json' ||
     normalized === '/package-lock.json' ||
     normalized === '/bun.lock' ||

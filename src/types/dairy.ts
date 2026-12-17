@@ -256,3 +256,113 @@ export interface QuizAnswers {
   mood: 'fruity' | 'classic' | 'indulgent' | 'everyday' | null;
   quantity: 'single' | 'medium' | 'family' | null;
 }
+
+export type CmsPageTarget = Exclude<PageRoute, 'admin'>;
+
+export type CmsModuleLayout = 'feature-split' | 'banner-callout' | 'spotlight-card';
+
+export type CmsModulePlacement = 'top' | 'bottom';
+
+export interface CustomPageModule {
+  id: string;
+  page: CmsPageTarget;
+  placement: CmsModulePlacement;
+  layout: CmsModuleLayout;
+  eyebrow: string;
+  title: string;
+  body: string;
+  image?: string;
+  imageCaption?: string;
+  ctaLabel?: string;
+  ctaRoute?: PageRoute;
+  visible: boolean;
+  order: number;
+}
+
+export interface CmsGalleryItem {
+  id: string;
+  title: string;
+  category: string;
+  image: string;
+  caption: string;
+  visible: boolean;
+  isCustom?: boolean;
+}
+
+export interface CmsMediaArticle {
+  id: string;
+  date: string;
+  category: string;
+  title: string;
+  summary: string;
+  body: string[];
+  image: string;
+  visible: boolean;
+  isCustom?: boolean;
+}
+
+export interface CmsUploadedImage {
+  id: string;
+  url: string;
+  label: string;
+  uploadedAt: string;
+}
+
+export interface CmsTrustPromiseItem {
+  title: string;
+  body: string;
+}
+
+export interface SiteEditableContent {
+  version: number;
+  updatedAt: string;
+  updatedBy?: string;
+  home: {
+    farmersLabel: string;
+    farmersTarget: number;
+    shelfLifeLabel: string;
+    shelfLifeValue: string;
+    trustItems: CmsTrustPromiseItem[];
+    shopEyebrow: string;
+    shopHeading: string;
+    shopDescription: string;
+    newsletterHeading: string;
+    newsletterDescription: string;
+  };
+  about: {
+    intro: string;
+    managerEyebrow: string;
+    managerName: string;
+    managerHeading: string;
+    managerQuote: string;
+    managerParagraphs: string[];
+    managerRole: string;
+    managerImage: string;
+    managerImageAlt: string;
+    managerCaption: string;
+    whoWeAreHeading: string;
+    whoWeAreParagraphs: string[];
+    whoWeAreImage1: string;
+    whoWeAreImage1Caption: string;
+    whoWeAreImage2: string;
+    whoWeAreImage2Caption: string;
+    visionStatement: string;
+    missionStatement: string;
+  };
+  footer: {
+    summary: string;
+    addressLine1: string;
+    addressLine2: string;
+    addressLine3: string;
+    phoneLabel: string;
+    cellLabel: string;
+    emailPrimary: string;
+    emailSecondary: string;
+    websiteLabel: string;
+  };
+  galleryItems: CmsGalleryItem[];
+  mediaArticles: CmsMediaArticle[];
+  customModules: CustomPageModule[];
+  uploadedImages: CmsUploadedImage[];
+}
+

@@ -468,7 +468,7 @@ test('bundles qualify for free delivery and dispatch windows include explicit cu
 });
 
 test('named GM metrics, farmer voice, and verified customer testimonials are populated', () => {
-  assert.equal(MANAGERS_MESSAGE.name, 'Samuel Karanja');
+  assert.equal(MANAGERS_MESSAGE.name, 'Veronica Gichane');
   assert.equal(MANAGERS_MESSAGE.metrics.length, 3);
   assert.ok(FARMER_VOICE.name.length > 3);
   assert.equal(CUSTOMER_TESTIMONIALS.length, 3);

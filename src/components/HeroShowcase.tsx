@@ -144,15 +144,6 @@ export function HeroShowcase({
   });
   const [isActuallyPlaying, setIsActuallyPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
-  const [saveDataMode] = useState(() => {
-    if (typeof navigator === 'undefined') return false;
-    const conn = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean };
-      }
-    ).connection;
-    return Boolean(conn?.saveData);
-  });
   const [selectedBottleId, setSelectedBottleId] = useState<string | null>(null);
   const [addedBottleId, setAddedBottleId] = useState<string | null>(null);
   const [videoReady, setVideoReady] = useState(false);
@@ -175,7 +166,7 @@ export function HeroShowcase({
   }, [selectedBottleId]);
 
   const videoSrc = resolveAssetUrl(
-    '/assets/aistudio/gemini_generated_video_b8967bfc_b8792532.mp4'
+    '/assets/aistudio/gemini_generated_video_dd59fc88_5aab36e3.mp4'
   );
   const posterSrc = resolveAssetUrl('/assets/aistudio/hero_lineup_poster.webp');
 
@@ -663,17 +654,17 @@ export function HeroShowcase({
   return (
     <section
       ref={sectionRef}
-      className="relative overflow-hidden isolate w-full bg-[#072a44]"
+      className="relative overflow-hidden isolate w-full bg-[#072a44] py-0"
       aria-label="Limuru Fresh and Relish Dairy Showcase Video"
     >
       {/* Outer responsive hero canvas wrapper */}
-      <div className="relative w-full">
-        {/* Responsive 100%-Fit 16:9 Video Stage across Phone, Tablet, Laptop & Desktop */}
+      <div className="relative w-full px-0">
+        {/* Responsive Full-Bleed 16:9 Video Stage filling Page 1 edge-to-edge */}
         <div
           ref={stageRef}
           data-testid="hero-video-stage"
           onPointerDown={handleStageBottlePointerDown}
-          className="relative w-full aspect-video sm:max-h-[calc(100svh-112px)] xl:max-h-[calc(100svh-78px)] 2xl:max-h-[calc(100svh-82px)] overflow-hidden bg-[#c5dfec] cursor-pointer select-none"
+          className="relative w-full aspect-video overflow-hidden bg-[#072a44] cursor-pointer select-none"
         >
           {/* Instant-paint opening-frame poster for fast mobile first render */}
           <img
@@ -683,8 +674,8 @@ export function HeroShowcase({
             alt=""
             aria-hidden="true"
             fetchPriority="high"
-            decoding="sync"
-            className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_54%] transition-opacity duration-300 ${
+            decoding="async"
+            className={`pointer-events-none absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
               videoReady ? 'opacity-0' : 'opacity-100'
             }`}
           />
@@ -698,7 +689,7 @@ export function HeroShowcase({
             muted={isMuted}
             playsInline
             disablePictureInPicture
-            preload={saveDataMode ? 'metadata' : 'auto'}
+            preload="metadata"
             onLoadedData={() => setVideoReady(true)}
             onPlay={() => setIsActuallyPlaying(true)}
             onPause={() => setIsActuallyPlaying(false)}
@@ -707,7 +698,7 @@ export function HeroShowcase({
               setIsMuted(vid.muted || vid.volume === 0);
             }}
             aria-label="Interactive showcase video — click or tap any product bottle for a splash preview and quick shop"
-            className="relative w-full h-full object-cover object-[50%_54%] transform-gpu"
+            className="relative w-full h-full object-cover transform-gpu"
           />
 
         {/* High-DPI Milk Splash Particle Canvas Overlay */}
@@ -733,101 +724,115 @@ export function HeroShowcase({
         {/* Subtle desktop bottom vignette only behind interactive controls */}
         <div
           aria-hidden="true"
-          className="hidden lg:block absolute inset-x-0 bottom-0 h-40 pointer-events-none"
+          className="hidden lg:block absolute inset-x-0 bottom-0 h-24 pointer-events-none"
           style={{
             background:
-              'linear-gradient(180deg, rgba(7,42,68,0) 0%, rgba(7,42,68,0.52) 100%)',
+              'linear-gradient(180deg, rgba(7,42,68,0) 0%, rgba(7,42,68,0.58) 100%)',
           }}
         />
 
-        {/* Desktop & Laptop Interactive Bottle Selector Dock (Triggers Milk Splash on Stage) */}
-        <div
-          data-testid="hero-bottle-dock"
-          className="hidden lg:flex items-center gap-1.5 absolute lg:bottom-12 lg:left-4 xl:bottom-14 xl:left-6 2xl:bottom-16 2xl:left-8 z-20 rounded-2xl bg-[#0d2433]/85 border border-white/25 backdrop-blur-md p-1.5 shadow-xl"
-          role="group"
-          aria-label="Interactive showcase bottles — click for milk splash and quick order"
-        >
-          {bottleCatalogEntries.map((entry) => {
-            const active = selectedBottleId === entry.product.id;
-            return (
-              <button
-                key={entry.product.id}
-                type="button"
-                data-testid={`hero-bottle-btn-${entry.product.id}`}
-                onClick={() => handleSelectBottleChip(entry)}
-                title={`${entry.product.name} ${entry.product.size} — KES ${entry.product.priceKes}`}
-                className={`group flex items-center gap-1.5 rounded-xl px-2 py-1.5 min-h-[40px] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
-                  active
-                    ? 'bg-white text-[#0d2433] shadow-sm'
-                    : 'bg-white/10 hover:bg-white/20 text-white'
-                }`}
-              >
-                <span className="w-6 h-7 rounded bg-white/95 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
-                  <ResilientImage
-                    src={entry.product.image}
-                    alt={entry.shortLabel}
-                    className="w-full h-full object-contain group-hover:scale-110 transition-transform"
-                  />
-                </span>
-                <span className="hidden xl:inline text-[11px] font-bold whitespace-nowrap pr-0.5">
-                  {entry.shortLabel}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Accessible Right-Side Hero Action & Media Controls (44px+ touch targets, zero overlap) */}
-        <div className="absolute bottom-2.5 right-2.5 sm:bottom-3.5 sm:right-4 lg:bottom-12 lg:right-4 xl:bottom-14 xl:right-6 2xl:bottom-16 2xl:right-8 z-20 flex items-center gap-1.5 sm:gap-2.5">
-          <button
-            type="button"
-            onClick={handleScrollToCatalog}
-            className="hidden lg:inline-flex btn-shine items-center gap-2 rounded-full bg-[#27a8ec] hover:bg-white text-[#0d2433] font-extrabold px-4 xl:px-5 py-2.5 xl:py-3 min-h-[44px] text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform hover:scale-[1.03] cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        {/* Unified Non-Overlapping Hero Control Bar across Desktop, Laptop & Phone */}
+        <div className="pointer-events-none absolute inset-x-2 sm:inset-x-3 bottom-2 sm:bottom-3 z-20 flex items-center justify-end lg:justify-between gap-2">
+          {/* Desktop & Laptop Interactive Bottle Selector Dock (Triggers Milk Splash on Stage) */}
+          <div
+            data-testid="hero-bottle-dock"
+            className="pointer-events-auto hidden lg:flex items-center gap-1 rounded-xl bg-[#0d2433]/88 border border-white/25 backdrop-blur-md p-1 shadow-xl min-w-0"
+            role="group"
+            aria-label="Interactive showcase bottles — click for milk splash and quick order"
           >
-            <span>Explore Fresh Catalog</span>
-            <ArrowDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          </button>
+            {bottleCatalogEntries.map((entry) => {
+              const active = selectedBottleId === entry.product.id;
+              const compactLabel =
+                entry.product.id === 'strawberry-2l'
+                  ? 'Strawberry'
+                  : entry.product.id === 'vanilla-3l'
+                    ? 'Vanilla'
+                    : entry.product.id === 'lala-plain-1l'
+                      ? 'Lala 1L'
+                      : entry.product.id === 'lemon-biscuit-500ml'
+                        ? 'Lemon'
+                        : 'Passion';
+              return (
+                <button
+                  key={entry.product.id}
+                  type="button"
+                  data-testid={`hero-bottle-btn-${entry.product.id}`}
+                  onClick={() => handleSelectBottleChip(entry)}
+                  title={`${entry.product.name} ${entry.product.size} — KES ${entry.product.priceKes}`}
+                  className={`group flex items-center gap-1.5 rounded-lg px-1.5 xl:px-2 py-1 min-h-[32px] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
+                    active
+                      ? 'bg-white text-[#0d2433] shadow-sm'
+                      : 'bg-white/10 hover:bg-white/20 text-white'
+                  }`}
+                >
+                  <span className="w-5 h-6 rounded bg-white/95 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                    <ResilientImage
+                      src={entry.product.image}
+                      alt={entry.shortLabel}
+                      loading="lazy"
+                      className="w-full h-full object-contain group-hover:scale-110 transition-transform"
+                    />
+                  </span>
+                  <span className="hidden xl:inline text-[10.5px] font-bold whitespace-nowrap pr-0.5">
+                    {compactLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-          <button
-            type="button"
-            data-testid="hero-video-sound-toggle"
-            onClick={handleToggleSound}
-            aria-pressed={!isMuted}
-            aria-label={isMuted ? 'Unmute showcase video sound' : 'Mute showcase video sound'}
-            title={isMuted ? 'Turn sound on' : 'Mute sound'}
-            className={`inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-0 sm:px-3.5 rounded-full border backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
-              isMuted
-                ? 'bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border-white/30'
-                : 'bg-[#27a8ec] hover:bg-white text-[#0d2433] border-white/60'
-            }`}
-          >
-            {isMuted ? (
-              <VolumeX className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-[#0d2433] shrink-0" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider">
-              {isMuted ? 'Sound Off' : 'Sound On'}
-            </span>
-          </button>
+          {/* Accessible Right-Side Hero Action & Media Controls */}
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleScrollToCatalog}
+              className="hidden lg:inline-flex btn-shine items-center gap-1.5 rounded-full bg-[#27a8ec] hover:bg-white text-[#0d2433] font-extrabold px-3 py-1.5 min-h-[36px] text-[10.5px] tracking-wider uppercase shadow-[0_10px_24px_rgba(0,0,0,0.38)] transition-transform hover:scale-[1.03] cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <span>Explore Catalog</span>
+              <ArrowDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            </button>
 
-          <button
-            type="button"
-            data-testid="hero-video-toggle"
-            onClick={handleTogglePlayback}
-            aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
-            title={isActuallyPlaying ? 'Pause video' : 'Play video'}
-            className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-0 sm:px-3.5 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
-          >
-            {isActuallyPlaying ? (
-              <Pause className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-            ) : (
-              <Play className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider">
-              {isActuallyPlaying ? 'Pause' : 'Play'}
-            </span>
-          </button>
+            <button
+              type="button"
+              data-testid="hero-video-sound-toggle"
+              onClick={handleToggleSound}
+              aria-pressed={!isMuted}
+              aria-label={isMuted ? 'Unmute showcase video sound' : 'Mute showcase video sound'}
+              title={isMuted ? 'Turn sound on' : 'Mute sound'}
+              className={`inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] lg:min-h-[36px] px-0 sm:px-2.5 rounded-full border backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
+                isMuted
+                  ? 'bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border-white/30'
+                  : 'bg-[#27a8ec] hover:bg-white text-[#0d2433] border-white/60'
+              }`}
+            >
+              {isMuted ? (
+                <VolumeX className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-[#0d2433] shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline text-[10.5px] font-bold uppercase tracking-wider">
+                {isMuted ? 'Sound Off' : 'Sound On'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="hero-video-toggle"
+              onClick={handleTogglePlayback}
+              aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
+              title={isActuallyPlaying ? 'Pause video' : 'Play video'}
+              className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] lg:min-h-[36px] px-0 sm:px-2.5 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
+            >
+              {isActuallyPlaying ? (
+                <Pause className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+              ) : (
+                <Play className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline text-[10.5px] font-bold uppercase tracking-wider">
+                {isActuallyPlaying ? 'Pause' : 'Play'}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -835,7 +840,7 @@ export function HeroShowcase({
       {selectedProduct && (
         <div
           data-testid="hero-bottle-quick-card"
-          className="relative mx-3 my-2.5 sm:m-0 sm:absolute sm:bottom-3.5 sm:left-4 lg:bottom-28 lg:left-4 xl:bottom-28 xl:left-6 2xl:bottom-32 2xl:left-8 z-20 sm:max-w-xs rounded-2xl bg-[#0d2433]/92 backdrop-blur-md border border-white/25 p-3 shadow-[0_18px_42px_rgba(0,0,0,0.45)] text-white flex items-center gap-3"
+          className="relative mx-3 my-2.5 sm:m-0 sm:absolute sm:bottom-3.5 sm:left-8 lg:bottom-16 lg:left-10 z-20 sm:max-w-xs rounded-2xl bg-[#0d2433]/92 backdrop-blur-md border border-white/25 p-3 shadow-[0_18px_42px_rgba(0,0,0,0.45)] text-white flex items-center gap-3"
         >
           <div className="w-12 h-14 rounded-xl bg-white p-1 shrink-0 overflow-hidden">
             <ResilientImage

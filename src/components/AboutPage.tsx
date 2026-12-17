@@ -14,13 +14,16 @@ import {
 import type { PageRoute } from '../types/dairy';
 import { resolveAssetUrl } from '../utils/wpConfig';
 import { ResilientImage } from './BrandMark';
+import { CustomModulesSection } from './CustomModulesSection';
 import { SectionPageBreak } from './SectionPageBreak';
+import { useSiteContent } from '../context/SiteContentContext';
 
 interface AboutPageProps {
   onNavigate?: (page: PageRoute, sectionId?: string) => void;
 }
 
 export function AboutPage({ onNavigate }: AboutPageProps) {
+  const { siteContent } = useSiteContent();
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [showPlantVideo, setShowPlantVideo] = useState(false);
   const [activeValueIndex, setActiveValueIndex] = useState(0);
@@ -102,13 +105,12 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
             About Us
           </h1>
           <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
-            Limuru Dairy Farmers’ Co-operative Society is wholly owned by
-            smallholder farmer members across the lush Limuru and Kiambu
-            highlands—uniting 11,850 dedicated households to deliver pure Kenyan
-            dairy while maximizing returns back to the farm.
+            {siteContent.about.intro}
           </p>
         </div>
       </section>
+
+      <CustomModulesSection page="about" placement="top" onNavigate={onNavigate} />
 
       <SectionPageBreak
         variant="cream-arch"
@@ -121,32 +123,32 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       <section id="managers-message" className="scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-            {MANAGERS_MESSAGE.eyebrow}
+            {siteContent.about.managerEyebrow}
           </div>
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1">
-            {MANAGERS_MESSAGE.heading}
+            {siteContent.about.managerHeading}
           </h2>
 
           <div className="mt-10 layout-split-5-7 gap-10 items-center">
             <div>
               <div className="bg-[#eef8fe] rounded-2xl p-3 border border-[#c3e8fb] shadow-[0_20px_50px_-24px_rgba(13,36,51,0.16)]">
                 <ResilientImage
-                  src={MANAGERS_MESSAGE.image}
-                  alt={MANAGERS_MESSAGE.imageAlt}
+                  src={siteContent.about.managerImage}
+                  alt={siteContent.about.managerImageAlt}
                   loading="lazy"
                   className="w-full rounded-xl aspect-[4/3] object-cover object-[50%_18%]"
                 />
                 <div className="pt-3 px-1 text-xs font-semibold text-[#0d2433]/70">
-                  {MANAGERS_MESSAGE.caption}
+                  {siteContent.about.managerCaption}
                 </div>
               </div>
             </div>
 
             <div className="space-y-4">
               <blockquote className="bg-[#eef8fe]/60 border border-[#c3e8fb] p-5 text-lg sm:text-xl font-semibold text-[#0d2433] leading-relaxed">
-                {MANAGERS_MESSAGE.quote}
+                {siteContent.about.managerQuote}
               </blockquote>
-              {MANAGERS_MESSAGE.paragraphs.map((para, idx) => (
+              {siteContent.about.managerParagraphs.map((para, idx) => (
                 <p
                   key={idx}
                   className="text-sm sm:text-base leading-[1.75] text-[#0d2433]/80"
@@ -155,7 +157,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                 </p>
               ))}
               <div className="pt-2 text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                {MANAGERS_MESSAGE.role}
+                {siteContent.about.managerRole}
               </div>
             </div>
           </div>
@@ -174,43 +176,35 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       <section id="who-we-are" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-            Who we are
+            {siteContent.about.whoWeAreHeading}
           </h2>
           <div className="mt-10 layout-split-6-6 gap-10 items-center">
             <div className="space-y-4 text-sm sm:text-base leading-[1.75] text-[#0d2433]/80">
-              <p>
-                Registered as a farmer-owned dairy cooperative in 1962, Limuru Dairy
-                serves as the vital link between Kiambu County’s smallholder dairy
-                farmers and families across Kenya.
-              </p>
-              <p>
-                With 11,850 active member farmers, our society collects, chills,
-                tests, pasteurizes, and packages fresh milk and cultured Relish
-                yoghurt daily—ensuring transparent farm-gate payouts, veterinary
-                stewardship, and affordable quality nutrition.
-              </p>
+              {siteContent.about.whoWeAreParagraphs.map((para, idx) => (
+                <p key={idx}>{para}</p>
+              ))}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-white rounded-2xl p-3 border border-[#c3e8fb] shadow-[0_20px_50px_-24px_rgba(13,36,51,0.16)]">
                 <ResilientImage
-                  src={ASSET_IMAGES.maziwaHouse}
-                  alt="Maziwa House headquarters of Limuru Dairy Farmers Co-operative Society Ltd"
+                  src={siteContent.about.whoWeAreImage1}
+                  alt={siteContent.about.whoWeAreImage1Caption}
                   loading="lazy"
                   className="w-full rounded-xl aspect-[4/3] object-cover object-top"
                 />
                 <div className="pt-3 px-1 text-xs font-semibold text-[#0d2433]/70">
-                  Maziwa House · Cooperative HQ, Limuru Town
+                  {siteContent.about.whoWeAreImage1Caption}
                 </div>
               </div>
               <div className="bg-white rounded-2xl p-3 border border-[#c3e8fb] shadow-[0_20px_50px_-24px_rgba(13,36,51,0.16)]">
                 <ResilientImage
-                  src={ASSET_IMAGES.plantReception}
-                  alt="Limuru Dairy processing plant Reception building and landscaped grounds"
+                  src={siteContent.about.whoWeAreImage2}
+                  alt={siteContent.about.whoWeAreImage2Caption}
                   loading="lazy"
                   className="w-full rounded-xl aspect-[4/3] object-cover"
                 />
                 <div className="pt-3 px-1 text-xs font-semibold text-[#0d2433]/70">
-                  Processing Plant Reception · Limuru Dairy Farmers Coop Operations
+                  {siteContent.about.whoWeAreImage2Caption}
                 </div>
               </div>
             </div>
@@ -247,7 +241,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                   {VISION_STATEMENT.lead}
                 </p>
                 <p className="text-2xl sm:text-3xl font-bold text-white mt-5 leading-snug text-balance">
-                  {VISION_STATEMENT.statement}
+                  {siteContent.about.visionStatement}
                 </p>
               </div>
               <div className="mt-8 pt-4 border-t border-white/15 flex items-center justify-between text-xs text-[#8fd5f7]">
@@ -265,7 +259,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                   {MISSION_STATEMENT.lead}
                 </p>
                 <p className="text-base sm:text-lg font-semibold text-[#0d2433] mt-5 leading-relaxed">
-                  {MISSION_STATEMENT.statement}
+                  {siteContent.about.missionStatement}
                 </p>
               </div>
               <div className="mt-8 pt-4 border-t border-[#c3e8fb] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#0a74b5] font-semibold">
@@ -767,6 +761,8 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
           </div>
         </div>
       </section>
+
+      <CustomModulesSection page="about" placement="bottom" onNavigate={onNavigate} />
 
       {/* Clean Closing CTA to Shop & Gallery (White above Pale-Sky Footer) */}
       {onNavigate && (

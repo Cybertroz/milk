@@ -1,31 +1,41 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
-import { GALLERY_ITEMS } from '../content/dairyContent';
+import { useSiteContent } from '../context/SiteContentContext';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
+import { CustomModulesSection } from './CustomModulesSection';
 
 const GALLERY_BATCH_SIZE = 12;
 
 export function GalleryPage() {
+  const { siteContent } = useSiteContent();
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [visibleLimit, setVisibleLimit] = useState<number>(GALLERY_BATCH_SIZE);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
+  const visibleGalleryItems = useMemo(
+    () =>
+      siteContent.galleryItems
+        .filter((item) => item.visible !== false)
+        .map((item) => ({ ...item, isCutout: false })),
+    [siteContent.galleryItems]
+  );
+
   const categories = useMemo(() => {
-    const unique = Array.from(new Set(GALLERY_ITEMS.map((item) => item.category)));
+    const unique = Array.from(new Set(visibleGalleryItems.map((item) => item.category)));
     return [
-      { label: 'All', count: GALLERY_ITEMS.length },
+      { label: 'All', count: visibleGalleryItems.length },
       ...unique.map((cat) => ({
         label: cat,
-        count: GALLERY_ITEMS.filter((item) => item.category === cat).length,
+        count: visibleGalleryItems.filter((item) => item.category === cat).length,
       })),
     ];
-  }, []);
+  }, [visibleGalleryItems]);
 
   const filteredItems = useMemo(() => {
-    if (activeCategory === 'All') return GALLERY_ITEMS;
-    return GALLERY_ITEMS.filter((item) => item.category === activeCategory);
-  }, [activeCategory]);
+    if (activeCategory === 'All') return visibleGalleryItems;
+    return visibleGalleryItems.filter((item) => item.category === activeCategory);
+  }, [activeCategory, visibleGalleryItems]);
 
   const visibleItems = useMemo(
     () => filteredItems.slice(0, visibleLimit),
@@ -124,10 +134,12 @@ export function GalleryPage() {
             data-testid="gallery-count"
             className="text-xs font-semibold text-[#0d2433]/65 tabular-nums shrink-0"
           >
-            Showing {filteredItems.length} of {GALLERY_ITEMS.length} photos
+            Showing {filteredItems.length} of {visibleGalleryItems.length} photos
           </div>
         </div>
       </section>
+
+      <CustomModulesSection page="gallery" placement="top" />
 
       <section className="py-10 sm:py-14 lg:py-16">
         <div className="site-container">
@@ -215,6 +227,8 @@ export function GalleryPage() {
           )}
         </div>
       </section>
+
+      <CustomModulesSection page="gallery" placement="bottom" />
 
       {/* Full-Screen Lightbox */}
       {activeItem &&

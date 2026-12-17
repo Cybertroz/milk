@@ -225,9 +225,21 @@ export function CartDrawer({
     lookupToken: string;
     mode: 'daraja' | 'sandbox_preview';
     transactionType: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
+    tillNumber?: string;
+    accountTypeLabel?: string;
     statusError?: string;
     pollCount: number;
   } | null>(null);
+  const [mpesaConfig, setMpesaConfig] = useState<{
+    configured: boolean;
+    transactionType: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
+    accountTypeLabel: string;
+    tillNumber?: string;
+  }>({
+    configured: false,
+    transactionType: 'CustomerBuyGoodsOnline',
+    accountTypeLabel: 'M-Pesa Buy Goods Till',
+  });
   const [mpesaActionLoading, setMpesaActionLoading] = useState(false);
   const [activeTrackAuth, setActiveTrackAuth] = useState<{
     lookupToken?: string;
@@ -276,7 +288,41 @@ export function CartDrawer({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    let cancelled = false;
+    fetch(resolveApiUrl('/api/mpesa/config'), { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg) => {
+        if (cancelled || !cfg || typeof cfg !== 'object') return;
+        const data = cfg as {
+          configured?: boolean;
+          transactionType?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
+          accountTypeLabel?: string;
+          tillNumber?: string;
+        };
+        setMpesaConfig({
+          configured: Boolean(data.configured),
+          transactionType:
+            data.transactionType === 'CustomerPayBillOnline'
+              ? 'CustomerPayBillOnline'
+              : 'CustomerBuyGoodsOnline',
+          accountTypeLabel:
+            typeof data.accountTypeLabel === 'string' && data.accountTypeLabel.trim()
+              ? data.accountTypeLabel
+              : 'M-Pesa Buy Goods Till',
+          ...(typeof data.tillNumber === 'string' && /^\d{4,10}$/.test(data.tillNumber)
+            ? { tillNumber: data.tillNumber }
+            : {}),
+        });
+      })
+      .catch(() => {
+        // Keep safe default Buy Goods Till descriptor
+      });
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isOpen, onClose]);
 
   const finalizeConfirmedOrder = React.useCallback(
@@ -585,6 +631,8 @@ export function CartDrawer({
         lookupToken?: string;
         mode?: 'daraja' | 'sandbox_preview';
         transactionType?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
+        tillNumber?: string;
+        accountTypeLabel?: string;
         error?: string;
         fieldErrors?: Partial<Record<keyof CheckoutFormData, string>>;
       };
@@ -604,7 +652,10 @@ export function CartDrawer({
             lookupToken: payload.lookupToken ?? '',
             mode: payload.mode ?? 'sandbox_preview',
             transactionType:
-              payload.transactionType ?? 'CustomerPayBillOnline',
+              payload.transactionType ?? mpesaConfig.transactionType,
+            tillNumber: payload.tillNumber ?? mpesaConfig.tillNumber,
+            accountTypeLabel:
+              payload.accountTypeLabel ?? mpesaConfig.accountTypeLabel,
             pollCount: 0,
           });
         }
@@ -857,8 +908,8 @@ export function CartDrawer({
                   <strong>Payment:</strong>{' '}
                   {receipt.paymentMethod === 'mpesa'
                     ? receipt.paymentStatus === 'paid'
-                      ? 'M-Pesa STK Push Confirmed'
-                      : 'M-Pesa Paybill / STK'
+                      ? 'M-Pesa Buy Goods Till Confirmed'
+                      : 'M-Pesa Buy Goods Till (STK)'
                     : 'Cash on delivery'}
                 </div>
                 {receipt.mpesaReceiptNumber && (
@@ -1068,13 +1119,15 @@ export function CartDrawer({
                   <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
                     {pendingMpesa.mode === 'daraja'
                       ? pendingMpesa.transactionType === 'CustomerBuyGoodsOnline'
-                        ? 'Daraja Buy Goods Till · STK Push'
-                        : 'Daraja Paybill · STK Push'
-                      : 'M-Pesa STK Push · Sandbox Preview'}
+                        ? 'Daraja Buy Goods Till · Auto STK'
+                        : 'Daraja Paybill · Auto STK'
+                      : pendingMpesa.transactionType === 'CustomerBuyGoodsOnline'
+                        ? 'Buy Goods Till · Sandbox Preview'
+                        : 'M-Pesa STK Push · Sandbox Preview'}
                   </div>
                   <h3 className="text-base font-bold text-[#0d2433] mt-0.5">
                     {pendingMpesa.order.paymentStatus === 'pending'
-                      ? 'Confirm M-Pesa PIN on Phone'
+                      ? 'Confirm Pay-to-Till PIN on Phone'
                       : 'M-Pesa Payment Not Completed'}
                   </h3>
                 </div>
@@ -1088,7 +1141,23 @@ export function CartDrawer({
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[#0d2433]/65">Phone Prompted</span>
+                  <span className="text-[#0d2433]/65">Payment Mode</span>
+                  <span className="font-bold text-[#0a74b5]">
+                    {pendingMpesa.transactionType === 'CustomerBuyGoodsOnline'
+                      ? 'Buy Goods (Pay to Till)'
+                      : 'M-Pesa Paybill'}
+                  </span>
+                </div>
+                {pendingMpesa.tillNumber && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#0d2433]/65">Merchant Till No.</span>
+                    <span className="font-mono font-bold tabular-nums text-[#0d2433]">
+                      {pendingMpesa.tillNumber}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#0d2433]/65">Customer Phone Prompted</span>
                   <span className="font-bold tabular-nums">
                     {pendingMpesa.order.phone}
                   </span>
@@ -1109,8 +1178,8 @@ export function CartDrawer({
                   />
                   <span>
                     {pendingMpesa.mode === 'daraja'
-                      ? 'Waiting for Safaricom M-Pesa PIN confirmation...'
-                      : 'Ready for Sandbox PIN confirmation test below.'}
+                      ? 'Waiting for Safaricom Buy Goods Till PIN confirmation...'
+                      : 'Ready for Sandbox Buy Goods Till PIN confirmation test below.'}
                   </span>
                 </div>
               )}
@@ -1129,7 +1198,7 @@ export function CartDrawer({
                 pendingMpesa.order.paymentStatus === 'pending' && (
                   <div className="bg-white border border-[#c3e8fb] p-3 space-y-2.5">
                     <p className="text-[11px] leading-relaxed text-[#0d2433]/75">
-                      Safaricom Daraja credentials are not set in environment variables yet. Test the flow below or add <code className="font-mono text-[10px]">MPESA_CONSUMER_KEY</code>, <code className="font-mono text-[10px]">MPESA_CONSUMER_SECRET</code>, <code className="font-mono text-[10px]">MPESA_SHORTCODE</code>, and <code className="font-mono text-[10px]">MPESA_PASSKEY</code> on Vercel to trigger real phone prompts.
+                      Safaricom Daraja credentials are not set in environment variables yet. Test the Buy Goods Till flow below or add <code className="font-mono text-[10px]">MPESA_CONSUMER_KEY</code>, <code className="font-mono text-[10px]">MPESA_CONSUMER_SECRET</code>, <code className="font-mono text-[10px]">MPESA_SHORTCODE</code>, <code className="font-mono text-[10px]">MPESA_TILL_NUMBER</code>, and <code className="font-mono text-[10px]">MPESA_PASSKEY</code> to trigger live Pay-to-Till prompts.
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
@@ -1689,7 +1758,9 @@ export function CartDrawer({
                         htmlFor="checkout-phone"
                         className="block text-xs font-semibold text-[#0d2433] mb-1"
                       >
-                        M-Pesa Phone Number
+                        {form.paymentMethod === 'mpesa'
+                          ? 'Your M-Pesa Mobile Number (For Till Prompt)'
+                          : 'Contact Mobile Number'}
                       </label>
                       <input
                         id="checkout-phone"
@@ -1704,6 +1775,11 @@ export function CartDrawer({
                         placeholder="0713833814"
                         className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-[#eef8fe]/55 border border-[#c3e8fb] text-[#0d2433] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#27a8ec]"
                       />
+                      {form.paymentMethod === 'mpesa' && !errors.phone && (
+                        <p className="text-[11px] text-[#0a74b5] mt-1">
+                          Receives an automated Buy Goods Till STK prompt — pays Limuru Dairy Till directly.
+                        </p>
+                      )}
                       {errors.phone && (
                         <p className="text-xs text-[#991b1b] mt-1" role="alert">
                           {errors.phone}
@@ -1746,31 +1822,55 @@ export function CartDrawer({
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
+                          data-testid="payment-method-mpesa-till"
                           onClick={() =>
                             setForm((prev) => ({ ...prev, paymentMethod: 'mpesa' }))
                           }
-                          className={`min-h-[44px] py-2.5 px-3 text-xs font-bold cursor-pointer transition-colors ${
+                          className={`min-h-[44px] py-2.5 px-3 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                             form.paymentMethod === 'mpesa'
                               ? 'bg-[#0d2433] text-white'
-                              : 'bg-[#eef8fe] text-[#0d2433]'
+                              : 'bg-[#eef8fe] text-[#0d2433] hover:bg-[#dff1fb]'
                           }`}
                         >
-                          M-Pesa
+                          M-Pesa Pay to Till
                         </button>
                         <button
                           type="button"
+                          data-testid="payment-method-cash"
                           onClick={() =>
                             setForm((prev) => ({ ...prev, paymentMethod: 'cash' }))
                           }
-                          className={`min-h-[44px] py-2.5 px-3 text-xs font-bold cursor-pointer transition-colors ${
+                          className={`min-h-[44px] py-2.5 px-3 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                             form.paymentMethod === 'cash'
                               ? 'bg-[#0d2433] text-white'
-                              : 'bg-[#eef8fe] text-[#0d2433]'
+                              : 'bg-[#eef8fe] text-[#0d2433] hover:bg-[#dff1fb]'
                           }`}
                         >
                           Cash on delivery
                         </button>
                       </div>
+
+                      {form.paymentMethod === 'mpesa' && (
+                        <div
+                          data-testid="mpesa-till-automation-info"
+                          className="mt-2.5 bg-[#eef8fe] border border-[#c3e8fb] p-3 text-xs text-[#0d2433] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#0a74b5]">
+                              <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Automated Buy Goods Till</span>
+                            </span>
+                            {mpesaConfig.tillNumber && (
+                              <span className="font-mono text-[11px] font-bold bg-white border border-[#c3e8fb] px-2 py-0.5 text-[#0d2433] tabular-nums">
+                                Till {mpesaConfig.tillNumber}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] leading-relaxed text-[#0d2433]/80">
+                            No manual number sending — checkout automatically triggers a Lipa na M-Pesa Buy Goods prompt on your phone and confirms on PIN entry.
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     {submitError && (
@@ -1788,10 +1888,10 @@ export function CartDrawer({
                       >
                         {isSubmitting
                           ? form.paymentMethod === 'mpesa'
-                            ? 'Sending M-Pesa STK Prompt...'
+                            ? 'Sending Pay-to-Till Prompt...'
                             : 'Saving Order...'
                           : form.paymentMethod === 'mpesa'
-                            ? `Pay KES ${summary.totalKes} via M-Pesa STK`
+                            ? `Pay KES ${summary.totalKes} via M-Pesa Till`
                             : `Place Order · KES ${summary.totalKes}`}
                       </button>
 

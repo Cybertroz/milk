@@ -3,6 +3,8 @@ import { CheckCircle2, MessageCircle, ShoppingBag, X } from 'lucide-react';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
+import { CustomModulesSection } from './components/CustomModulesSection';
+import { SiteContentProvider } from './context/SiteContentContext';
 import type {
   AuthUser,
   CartItem,
@@ -632,6 +634,7 @@ export default function App() {
   }, []);
 
   return (
+    <SiteContentProvider>
     <div
       ref={appRootRef}
       className={`limuru-dairy-app min-h-screen flex flex-col bg-white text-[#0d2433] ${
@@ -676,28 +679,42 @@ export default function App() {
             {activePage === 'about' && <AboutPage onNavigate={navigateTo} />}
 
             {activePage === 'farmer-services' && (
-              <FarmerServicesPage
-                onNavigate={navigateTo}
-                onApplyStockist={() => openContactModal('stockist-application')}
-              />
+              <>
+                <CustomModulesSection page="farmer-services" placement="top" onNavigate={navigateTo} />
+                <FarmerServicesPage
+                  onNavigate={navigateTo}
+                  onApplyStockist={() => openContactModal('stockist-application')}
+                />
+                <CustomModulesSection page="farmer-services" placement="bottom" onNavigate={navigateTo} />
+              </>
             )}
 
-            {activePage === 'certifications' && <CertificationsPage onNavigate={navigateTo} />}
+            {activePage === 'certifications' && (
+              <>
+                <CustomModulesSection page="certifications" placement="top" onNavigate={navigateTo} />
+                <CertificationsPage onNavigate={navigateTo} />
+                <CustomModulesSection page="certifications" placement="bottom" onNavigate={navigateTo} />
+              </>
+            )}
 
             {activePage === 'shop' && (
-              <ShopPage
-                initialFlavour={shopFlavour}
-                initialMode={shopInitialMode}
-                cartQuantities={cartQuantities}
-                onAddToCart={handleAddToCart}
-                onUpdateQty={handleUpdateQty}
-                onSetQty={handleSetQty}
-                onOpenCart={openCart}
-                recentlyAddedIds={recentlyAddedIds}
-                quickViewProduct={quickViewProduct}
-                onOpenQuickView={handleQuickView}
-                onCloseQuickView={handleCloseQuickView}
-              />
+              <>
+                <CustomModulesSection page="shop" placement="top" onNavigate={navigateTo} />
+                <ShopPage
+                  initialFlavour={shopFlavour}
+                  initialMode={shopInitialMode}
+                  cartQuantities={cartQuantities}
+                  onAddToCart={handleAddToCart}
+                  onUpdateQty={handleUpdateQty}
+                  onSetQty={handleSetQty}
+                  onOpenCart={openCart}
+                  recentlyAddedIds={recentlyAddedIds}
+                  quickViewProduct={quickViewProduct}
+                  onOpenQuickView={handleQuickView}
+                  onCloseQuickView={handleCloseQuickView}
+                />
+                <CustomModulesSection page="shop" placement="bottom" onNavigate={navigateTo} />
+              </>
             )}
 
             {activePage === 'gallery' && <GalleryPage />}
@@ -705,7 +722,11 @@ export default function App() {
             {activePage === 'media' && <MediaPage />}
 
             {activePage === 'admin' && (
-              <AdminDispatchPage authUser={authUser} onNavigate={navigateTo} />
+              <AdminDispatchPage
+                authUser={authUser}
+                sessionToken={sessionToken}
+                onNavigate={navigateTo}
+              />
             )}
           </RouteRevealBoundary>
         </Suspense>
@@ -966,5 +987,6 @@ export default function App() {
         />
       ))}
     </div>
+    </SiteContentProvider>
   );
 }

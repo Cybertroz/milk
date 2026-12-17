@@ -1,13 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  motion,
-  useMotionTemplate,
-  useMotionValue,
-  useReducedMotion,
-  useSpring,
-  useTransform,
-  type Variants,
-} from 'framer-motion';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Eye,
   PhoneCall,
@@ -32,36 +23,10 @@ import {
   ProductStudioVisual,
 } from './BrandMark';
 import { HeroShowcase } from './HeroShowcase';
+import { CustomModulesSection } from './CustomModulesSection';
 import { SectionPageBreak } from './SectionPageBreak';
-import { auth, saveNewsletterToFirestore } from '../lib/firebase';
+import { useSiteContent } from '../context/SiteContentContext';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
-
-const SIGNATURE_GRID_VARIANTS: Variants = {
-  hidden: {},
-  visible: {
-    transition: {
-      staggerChildren: 0.11,
-      delayChildren: 0.06,
-    },
-  },
-};
-
-const SIGNATURE_CARD_VARIANTS: Variants = {
-  hidden: {
-    opacity: 0,
-    y: 36,
-    scale: 0.97,
-  },
-  visible: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: {
-      duration: 0.58,
-      ease: [0.16, 1, 0.3, 1],
-    },
-  },
-};
 
 function SignatureTiltProductCard({
   product,
@@ -85,83 +50,86 @@ function SignatureTiltProductCard({
   const siblings = useMemo(() => getSiblingSizesForProduct(product), [product]);
   const [selectedSku, setSelectedSku] = useState<Product>(product);
   const cardRef = useRef<HTMLElement | null>(null);
-  const pointerX = useMotionValue(0);
-  const pointerY = useMotionValue(0);
+  const rafMoveRef = useRef<number | null>(null);
 
   useEffect(() => {
     setSelectedSku(product);
   }, [product]);
 
-  const springConfig = { stiffness: 260, damping: 22, mass: 0.5 };
-  const smoothX = useSpring(pointerX, springConfig);
-  const smoothY = useSpring(pointerY, springConfig);
-
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], [6, -6]);
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-7, 7]);
-  const glareX = useTransform(smoothX, [-0.5, 0.5], [15, 85]);
-  const glareY = useTransform(smoothY, [-0.5, 0.5], [15, 85]);
-  const glareBackground = useMotionTemplate`radial-gradient(240px circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0) 70%)`;
-  const [isHovered, setIsHovered] = useState(false);
+  useEffect(() => {
+    return () => {
+      if (rafMoveRef.current !== null) {
+        window.cancelAnimationFrame(rafMoveRef.current);
+      }
+    };
+  }, []);
 
   const isAdded = Boolean(recentlyAddedIds[selectedSku.id]);
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
-    if (prefersReducedMotion || !cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    pointerX.set((e.clientX - rect.left) / rect.width - 0.5);
-    pointerY.set((e.clientY - rect.top) / rect.height - 0.5);
-  };
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLElement>) => {
+      if (prefersReducedMotion || !cardRef.current) return;
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      if (rafMoveRef.current !== null) {
+        window.cancelAnimationFrame(rafMoveRef.current);
+      }
+      rafMoveRef.current = window.requestAnimationFrame(() => {
+        const el = cardRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const nx = (clientX - rect.left) / rect.width - 0.5;
+        const ny = (clientY - rect.top) / rect.height - 0.5;
+        el.style.setProperty('--tilt-rx', `${(-ny * 10).toFixed(2)}deg`);
+        el.style.setProperty('--tilt-ry', `${(nx * 12).toFixed(2)}deg`);
+        el.style.setProperty('--tilt-px', `${(nx * 6).toFixed(1)}px`);
+        el.style.setProperty('--tilt-py', `${(ny * 6).toFixed(1)}px`);
+        el.style.setProperty('--glare-x', `${(15 + (nx + 0.5) * 70).toFixed(1)}%`);
+        el.style.setProperty('--glare-y', `${(15 + (ny + 0.5) * 70).toFixed(1)}%`);
+        el.style.setProperty('--glare-o', '0.5');
+      });
+    },
+    [prefersReducedMotion]
+  );
+
+  const handleMouseLeave = useCallback(() => {
+    if (rafMoveRef.current !== null) {
+      window.cancelAnimationFrame(rafMoveRef.current);
+      rafMoveRef.current = null;
+    }
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.setProperty('--tilt-rx', '0deg');
+    el.style.setProperty('--tilt-ry', '0deg');
+    el.style.setProperty('--tilt-px', '0px');
+    el.style.setProperty('--tilt-py', '0px');
+    el.style.setProperty('--glare-o', '0');
+  }, []);
 
   return (
-    <motion.article
+    <article
       ref={cardRef}
-      variants={SIGNATURE_CARD_VARIANTS}
-      whileHover={
-        prefersReducedMotion
-          ? undefined
-          : { y: -6, scale: 1.01, transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] } }
-      }
+      data-reveal="up"
+      style={{ transitionDelay: `${idx * 65}ms` }}
       onMouseMove={handleMouseMove}
-      onMouseEnter={() => {
-        if (!prefersReducedMotion) setIsHovered(true);
-      }}
-      onMouseLeave={() => {
-        setIsHovered(false);
-        pointerX.set(0);
-        pointerY.set(0);
-      }}
-      style={
-        prefersReducedMotion
-          ? undefined
-          : {
-              rotateX,
-              rotateY,
-              transformPerspective: 1100,
-              transformStyle: 'preserve-3d',
-            }
-      }
+      onMouseLeave={handleMouseLeave}
       data-testid={`signature-card-${product.id}`}
-      className="group relative z-0 hover:z-20 rounded-2xl border border-[#c3e8fb] hover:border-[#27a8ec] overflow-hidden bg-[#eef8fe] flex flex-col justify-between shadow-[0_14px_34px_-22px_rgba(13,36,51,0.18)] hover:shadow-[0_24px_48px_-20px_rgba(10,116,181,0.26)] transition-[border-color,box-shadow] duration-300 will-change-transform"
+      className="product-tilt-card group relative z-0 hover:z-20 rounded-2xl border border-[#c3e8fb] hover:border-[#27a8ec] overflow-hidden bg-[#eef8fe] flex flex-col justify-between shadow-[0_14px_34px_-22px_rgba(13,36,51,0.18)] hover:shadow-[0_24px_48px_-20px_rgba(10,116,181,0.26)]"
     >
       {!prefersReducedMotion && (
-        <motion.div
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-300"
-          style={{
-            opacity: isHovered ? 0.5 : 0,
-            background: glareBackground,
-            mixBlendMode: 'soft-light',
-          }}
+          className="product-tilt-glare"
         />
       )}
 
       {/* Top Spec Header */}
-      <div className="relative z-10 px-4 pt-3.5 flex items-center justify-between gap-2">
-        <span className="font-mono text-xs font-extrabold text-[#0a74b5] tabular-nums">
+      <div className="relative z-10 px-3.5 pt-2.5 flex items-center justify-between gap-2">
+        <span className="font-mono text-[11px] font-extrabold text-[#0a74b5] tabular-nums">
           {String(idx + 1).padStart(2, '0')}
         </span>
-        <span className="text-xs font-bold text-[#1b394d]">
+        <span className="text-[11px] font-bold text-[#1b394d]">
           {selectedSku.size}
         </span>
       </div>
@@ -170,9 +138,9 @@ function SignatureTiltProductCard({
       <div
         onClick={() => onQuickView(selectedSku)}
         style={prefersReducedMotion ? undefined : { transform: 'translateZ(16px)' }}
-        className="relative flex items-center justify-center px-3 py-2 cursor-pointer"
+        className="relative flex items-center justify-center px-2.5 py-1.5 cursor-pointer"
       >
-        <div className="w-full h-44 sm:h-48 transition-transform duration-500 ease-out group-hover:scale-[1.06]">
+        <div className="w-full h-32 sm:h-36 transition-transform duration-500 ease-out group-hover:scale-[1.06]">
           <ProductStudioVisual
             src={selectedSku.image}
             alt={`${selectedSku.name} ${selectedSku.size}`}
@@ -186,23 +154,23 @@ function SignatureTiltProductCard({
       {/* Lower Details & Inline Pack Switcher */}
       <div
         style={prefersReducedMotion ? undefined : { transform: 'translateZ(10px)' }}
-        className="relative z-10 bg-[#0d2433] text-white p-4 flex-1 flex flex-col justify-between gap-3"
+        className="relative z-10 bg-[#0d2433] text-white p-3.5 flex-1 flex flex-col justify-between gap-2.5"
       >
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#8fd5f7]">
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#8fd5f7]">
               {selectedSku.brand}
             </span>
-            <span className="text-base font-extrabold text-[#8fd5f7] tabular-nums shrink-0">
+            <span className="text-sm font-extrabold text-[#8fd5f7] tabular-nums shrink-0">
               KES {selectedSku.priceKes}
             </span>
           </div>
 
-          <h3 className="text-base font-bold text-white leading-snug">
+          <h3 className="text-[15px] font-bold text-white leading-snug">
             {selectedSku.flavourLabel}
           </h3>
 
-          <p className="text-xs text-white/90 leading-relaxed line-clamp-2">
+          <p className="text-xs text-white/85 leading-snug line-clamp-2">
             {selectedSku.description}
           </p>
         </div>
@@ -258,7 +226,7 @@ function SignatureTiltProductCard({
           </button>
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 }
 
@@ -344,7 +312,11 @@ export function HomePage({
   onQuickView,
   recentlyAddedIds = {},
 }: HomePageProps) {
-  const prefersReducedMotion = useReducedMotion();
+  const { siteContent } = useSiteContent();
+  const [prefersReducedMotion] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  });
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterError, setNewsletterError] = useState('');
   const [newsletterSuccess, setNewsletterSuccess] = useState('');
@@ -404,9 +376,13 @@ export function HomePage({
       setNewsletterSuccess(
         data.message ?? 'Thank you for joining the Limuru Dairy cooperative community.'
       );
-      if (auth.currentUser?.emailVerified) {
-        void saveNewsletterToFirestore(trimmed).catch(() => {});
-      }
+      void import('../lib/firebase')
+        .then(({ auth, saveNewsletterToFirestore }) => {
+          if (auth.currentUser?.emailVerified) {
+            return saveNewsletterToFirestore(trimmed);
+          }
+        })
+        .catch(() => {});
       setNewsletterEmail('');
     } catch {
       setNewsletterError('Network error while subscribing. Please try again.');
@@ -418,127 +394,157 @@ export function HomePage({
 
   return (
     <div className="animate-page-in">
-      {/* 1. HERO (Includes Shop / Farmers / Wholesale Audience Routing) */}
-      <HeroShowcase
-        isActive={isActivePage}
-        onShopNow={() => handleSelectAudience('shop')}
-        onQuickView={onQuickView}
-        onOrderProduct={onAddToCart}
-        onSelectAudience={handleSelectAudience}
-      />
-
-      {/* Cooperative Impact Glass Bar - Animated */}
-      <motion.div
-        initial={prefersReducedMotion ? false : { opacity: 0, y: 24, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
-        className="relative z-30 max-w-3xl mx-auto px-4 mt-4 sm:mt-5 lg:-mt-7 xl:-mt-8 mb-6"
+      {/* SCREEN 1 (HOMEPAGE FOLD 1): Hero Showcase Video + Cooperative Impact Glass Bar ONLY */}
+      <div
+        data-testid="home-first-fold"
+        className="flex flex-col bg-[#072a44] pb-3 sm:pb-5"
       >
-        <motion.div
-          animate={prefersReducedMotion ? undefined : { y: [0, -4, 0] }}
-          transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-          className="bg-[#072a44]/92 backdrop-blur-xl border border-white/25 rounded-2xl p-5 sm:p-7 shadow-[0_20px_50px_rgba(5,22,36,0.38)] grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 text-white text-center sm:text-left"
-        >
-          <div className="flex items-center gap-4 justify-center sm:justify-start">
-            <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 text-[#8fd5f7]">
-              <Users className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="text-xs font-semibold text-[#bae6fd]">Farmer Owners</div>
-              <div className="text-xl sm:text-2xl font-extrabold tabular-nums tracking-tight">
-                <AnimatedMetricCounter target={11850} suffix="+" />
+        <HeroShowcase
+          isActive={isActivePage}
+          onShopNow={() => handleSelectAudience('shop')}
+          onQuickView={onQuickView}
+          onOrderProduct={onAddToCart}
+          onSelectAudience={handleSelectAudience}
+        />
+
+        {/* Ultra-Creative Floating Glassmorphism Cooperative Impact Bar: stacks cleanly below mobile bar, overlaps video on desktop */}
+        <div className="relative z-30 max-w-3xl mx-auto px-3 sm:px-6 mt-3 lg:-mt-24 mb-2 sm:mb-4">
+          <div className="animate-overlay-rise">
+            <div className="relative overflow-hidden backdrop-blur-xl bg-[#0d2433]/92 border border-[#27a8ec]/60 rounded-2xl p-4 sm:p-5 shadow-[0_24px_70px_rgba(4,18,30,0.65)] grid grid-cols-1 sm:grid-cols-2 gap-4 text-white">
+              <div className="sm:col-span-2 flex justify-end lg:block lg:col-span-1 lg:absolute lg:top-2 lg:right-3">
+                <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/20 px-2 py-0.5 rounded-full text-[10px] font-bold text-[#bae6fd]">
+                  <span className="w-2 h-2 rounded-full bg-[#16a34a] animate-pulse" />
+                  <span>Live Kiambu Collection</span>
+                </div>
+              </div>
+
+              <div
+                onClick={() => onNavigate?.('farmer-services')}
+                className="group flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer text-left"
+              >
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#27a8ec] to-[#0a74b5] text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                  <Users className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-[#bae6fd] uppercase tracking-wider">
+                    {siteContent.home.farmersLabel}
+                  </div>
+                  <div className="text-xl sm:text-2xl font-black tabular-nums tracking-tight text-white mt-0.5">
+                    <AnimatedMetricCounter target={siteContent.home.farmersTarget} suffix="+" />
+                  </div>
+                  <div className="text-[10px] text-[#8fd5f7] mt-0.5 group-hover:underline">
+                    38 Village Collection Centres →
+                  </div>
+                </div>
+              </div>
+
+              <div
+                onClick={() => onNavigate?.('certifications')}
+                className="group flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer text-center sm:text-left border-t sm:border-t-0 sm:border-l border-white/15 sm:pl-4"
+              >
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#27a8ec] to-[#0a74b5] text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-[#bae6fd] uppercase tracking-wider">
+                    {siteContent.home.shelfLifeLabel}
+                  </div>
+                  <div className="text-xl sm:text-2xl font-black tabular-nums tracking-tight text-white mt-0.5">
+                    {siteContent.home.shelfLifeValue}
+                  </div>
+                  <div className="text-[10px] text-[#8fd5f7] mt-0.5 group-hover:underline">
+                    KEBS &amp; Dairy Board Certified →
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-4 justify-center sm:justify-start border-t sm:border-t-0 sm:border-l border-white/20 pt-4 sm:pt-0 sm:pl-6">
-            <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 text-[#8fd5f7]">
-              <ShieldCheck className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="text-xs font-semibold text-[#bae6fd]">Fresh Shelf Life</div>
-              <div className="text-xl sm:text-2xl font-extrabold tabular-nums tracking-tight">
-                90 Days Pure
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      </motion.div>
+        </div>
+      </div>
+
+      <CustomModulesSection page="home" placement="top" onNavigate={onNavigate} />
 
       <div className="flex flex-col">
         {/* 2. TRUST BAR (Reordered below Shop on mobile so products appear first!) */}
         <section
           data-reveal="up"
           aria-label="Co-op delivery and safety promises"
-          className="order-2 min-[861px]:order-1 relative z-20 bg-white overflow-x-clip"
+          className="order-2 min-[861px]:order-1 relative z-20 bg-white overflow-x-clip border-y border-[#0a74b5]/10"
         >
           <div className="site-container">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px sm:bg-[#0a74b5]/10 lg:gap-0 lg:bg-transparent lg:divide-x divide-[#0a74b5]/10">
-              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 lg:first:pl-0 bg-white">
-                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
-                  <Truck className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+              <div className="flex items-start gap-3 py-3.5 sm:py-4 sm:px-4 lg:py-4.5 lg:px-5 lg:first:pl-0 bg-white">
+                <div className="w-9 h-9 rounded-lg bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <Truck className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#0d2433]">
-                    Free delivery ≥ KES 1,500
+                  <h2 className="text-sm font-bold text-[#0d2433]">
+                    {siteContent.home.trustItems[0]?.title}
                   </h2>
-                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
-                    Bundles and crates ship free across Limuru, Kiambu &amp; Nairobi.
+                  <p className="text-xs sm:text-[13px] text-[#1b394d] mt-0.5 leading-snug">
+                    {siteContent.home.trustItems[0]?.body}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 bg-white">
-                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+              <div className="flex items-start gap-3 py-3.5 sm:py-4 sm:px-4 lg:py-4.5 lg:px-5 bg-white">
+                <div className="w-9 h-9 rounded-lg bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#0d2433]">
-                    KEBS &amp; Dairy Board Certified
+                  <h2 className="text-sm font-bold text-[#0d2433]">
+                    {siteContent.home.trustItems[1]?.title}
                   </h2>
-                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
-                    90-day long life milk needs no preservatives; yoghurts travel chilled below 4°C.
+                  <p className="text-xs sm:text-[13px] text-[#1b394d] mt-0.5 leading-snug">
+                    {siteContent.home.trustItems[1]?.body}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 bg-white">
-                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
-                  <Smartphone className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+              <div className="flex items-start gap-3 py-3.5 sm:py-4 sm:px-4 lg:py-4.5 lg:px-5 bg-white">
+                <div className="w-9 h-9 rounded-lg bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#0d2433]">
-                    M-Pesa, WhatsApp or Cash
+                  <h2 className="text-sm font-bold text-[#0d2433]">
+                    {siteContent.home.trustItems[2]?.title}
                   </h2>
-                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
-                    Instant M-Pesa phone prompt, WhatsApp basket, or pay on delivery.
+                  <p className="text-xs sm:text-[13px] text-[#1b394d] mt-0.5 leading-snug">
+                    {siteContent.home.trustItems[2]?.body}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-3.5 sm:gap-4 py-5 sm:py-6 sm:px-5 lg:py-7 lg:px-6 lg:last:pr-0 bg-white">
-                <div className="w-11 h-11 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
-                  <PhoneCall className="w-5 h-5 text-[#0a74b5]" aria-hidden="true" />
+              <div className="flex items-start gap-3 py-3.5 sm:py-4 sm:px-4 lg:py-4.5 lg:px-5 lg:last:pr-0 bg-white">
+                <div className="w-9 h-9 rounded-lg bg-[#eef8fe] border border-[#c3e8fb] flex items-center justify-center shrink-0">
+                  <PhoneCall className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#0d2433]">
+                  <h2 className="text-sm font-bold text-[#0d2433]">
                     <a
                       href="tel:0202010611"
                       className="hover:text-[#0a74b5] underline decoration-[#27a8ec]/50 underline-offset-4"
                     >
-                      Call 020-2010611
+                      {siteContent.home.trustItems[3]?.title}
                     </a>
                   </h2>
-                  <p className="text-sm sm:text-base text-[#1b394d] mt-1 leading-relaxed">
-                    Or{' '}
-                    <a
-                      href="https://wa.me/254713833814"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-bold text-[#0a74b5] hover:underline"
-                    >
-                      WhatsApp 0713-833814
-                    </a>{' '}
-                    for household or school orders.
+                  <p className="text-xs sm:text-[13px] text-[#1b394d] mt-0.5 leading-snug">
+                    {siteContent.home.trustItems[3]?.body.includes('0713-833814') ? (
+                      <>
+                        Or{' '}
+                        <a
+                          href="https://wa.me/254713833814"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-[#0a74b5] hover:underline"
+                        >
+                          WhatsApp 0713-833814
+                        </a>{' '}
+                        for household or school orders.
+                      </>
+                    ) : (
+                      siteContent.home.trustItems[3]?.body
+                    )}
                   </p>
                 </div>
               </div>
@@ -546,31 +552,28 @@ export function HomePage({
           </div>
         </section>
 
-        {/* 3. SHOP SECTION: FIVE SIGNATURES + CURATED BUNDLES & WEEKLY PLAN */}
+        {/* 3. SHOP SECTION: FIVE SIGNATURES */}
         <section
           id="home-shop-section"
           data-testid="home-signature-collection"
-          className="order-1 min-[861px]:order-2 relative z-20 bg-white py-9 sm:py-16 overflow-x-clip"
+          className="order-1 min-[861px]:order-2 relative z-20 bg-white py-7 sm:py-10 overflow-x-clip"
         >
-          <div className="site-container space-y-10">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="site-container space-y-6 sm:space-y-7">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
               <div>
                 <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  Shop Direct from Maziwa House
+                  {siteContent.home.shopEyebrow}
                 </div>
-                <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1 max-w-3xl [text-wrap:balance]">
-                  Fresh Cultured Yoghurt &amp;{' '}
-                  <span className="sm:whitespace-nowrap">90-Day Highland Milk</span>
+                <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433] mt-1 max-w-2xl [text-wrap:balance]">
+                  {siteContent.home.shopHeading}
                 </h2>
-                <p className="text-base text-[#1b394d] mt-3 max-w-2xl">
-                  Sealed in sterile packs for 90-day pantry milk with no preservatives,
-                  or kept chilled below 4°C for live-culture Relish yoghurts. Choose a
-                  pack size below or pick a bundle to unlock free delivery.
+                <p className="text-sm sm:text-[15px] text-[#1b394d] mt-2.5 max-w-2xl">
+                  {siteContent.home.shopDescription}
                 </p>
               </div>
 
-              <div className="bg-[#eef8fe] border border-[#c3e8fb] rounded-2xl p-3.5 sm:p-4 max-w-md lg:max-w-sm shrink-0">
-                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0a74b5] mb-2">
+              <div className="bg-[#eef8fe] border border-[#c3e8fb] rounded-2xl p-3 sm:p-3.5 max-w-md lg:max-w-sm shrink-0">
+                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0a74b5] mb-1.5">
                   Quick Shop by Flavour
                 </div>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Jump to shop by flavour">
@@ -579,7 +582,7 @@ export function HomePage({
                       key={tab.key}
                       type="button"
                       onClick={() => onNavigateShop(tab.key)}
-                      className="rounded-lg bg-white hover:bg-[#0d2433] text-[#0d2433] hover:text-white border border-[#c3e8fb] px-3 py-1.5 min-h-[36px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5]"
+                      className="rounded-lg bg-white hover:bg-[#0d2433] text-[#0d2433] hover:text-white border border-[#c3e8fb] px-2.5 py-1 min-h-[32px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5]"
                     >
                       {tab.label}
                     </button>
@@ -589,29 +592,25 @@ export function HomePage({
             </div>
 
             {/* 5 Signature Flavour Cards with Pack Size Selector & Descriptors */}
-            <motion.div
-              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5"
-              variants={SIGNATURE_GRID_VARIANTS}
-              initial={prefersReducedMotion ? false : 'hidden'}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.08 }}
-            >
+            <div className="product-tilt-outer grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
               {SHOWCASE_PRODUCTS.map((product, idx) => (
                 <SignatureTiltProductCard
                   key={product.id}
                   product={product}
                   idx={idx}
                   recentlyAddedIds={recentlyAddedIds}
-                  prefersReducedMotion={Boolean(prefersReducedMotion)}
+                  prefersReducedMotion={prefersReducedMotion}
                   onAddToCart={onAddToCart}
                   onQuickView={onQuickView}
                 />
               ))}
-            </motion.div>
+            </div>
 
           </div>
         </section>
       </div>
+
+      <CustomModulesSection page="home" placement="bottom" onNavigate={onNavigate} />
 
       <SectionPageBreak
         variant="cream-arch"
@@ -626,11 +625,10 @@ export function HomePage({
           <div className="layout-split-6-6 gap-6 sm:gap-8 items-center">
             <div>
               <h2 className="fluid-h2 font-bold tracking-tight text-white">
-                Join our journey
+                {siteContent.home.newsletterHeading}
               </h2>
               <p className="text-base text-white/90 mt-2 leading-relaxed">
-                Receive seasonal Relish flavour launches, cooperative farmer updates,
-                and Kiambu &amp; Nairobi stockist news.
+                {siteContent.home.newsletterDescription}
               </p>
             </div>
 

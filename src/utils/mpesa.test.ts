@@ -22,12 +22,13 @@ test('buildDarajaStkPassword matches Safaricom base64(ShortCode + Passkey + Time
   assert.equal(decoded, '174379testpasskey20261124130509');
 });
 
-test('resolveMpesaConfig distinguishes sandbox vs production and Paybill vs Buy Goods Till', () => {
+test('resolveMpesaConfig defaults to Buy Goods Pay-to-Till and supports Till precedence & Paybill override', () => {
   const unconfigured = resolveMpesaConfig({}, 'https://limuru-dairy.vercel.app');
   assert.equal(unconfigured.isConfigured, false);
   assert.equal(unconfigured.env, 'sandbox');
   assert.equal(unconfigured.baseUrl, 'https://sandbox.safaricom.co.ke');
-  assert.equal(unconfigured.transactionType, 'CustomerPayBillOnline');
+  assert.equal(unconfigured.transactionType, 'CustomerBuyGoodsOnline');
+  assert.equal(unconfigured.tillNumber, '');
   assert.equal(
     unconfigured.callbackBaseUrl,
     'https://limuru-dairy.vercel.app/api/mpesa/callback'
@@ -38,9 +39,9 @@ test('resolveMpesaConfig distinguishes sandbox vs production and Paybill vs Buy 
     MPESA_CONSUMER_KEY: 'key123',
     MPESA_CONSUMER_SECRET: 'sec123',
     MPESA_SHORTCODE: '123456',
-    MPESA_PARTY_B: '654321',
+    MPESA_TILL_NUMBER: '654321',
+    MPESA_PARTY_B: '999999',
     MPESA_PASSKEY: 'pass123',
-    MPESA_TRANSACTION_TYPE: 'CustomerBuyGoodsOnline',
     MPESA_CALLBACK_URL: 'https://limuru.co.ke/api/mpesa/callback',
   });
   assert.equal(tillProd.isConfigured, true);
@@ -48,6 +49,40 @@ test('resolveMpesaConfig distinguishes sandbox vs production and Paybill vs Buy 
   assert.equal(tillProd.transactionType, 'CustomerBuyGoodsOnline');
   assert.equal(tillProd.shortCode, '123456');
   assert.equal(tillProd.partyB, '654321');
+  assert.equal(tillProd.tillNumber, '654321');
+
+  const standaloneTillOnly = resolveMpesaConfig({
+    MPESA_CONSUMER_KEY: 'key123',
+    MPESA_CONSUMER_SECRET: 'sec123',
+    MPESA_TILL_NUMBER: '887766',
+    MPESA_PASSKEY: 'pass123',
+  });
+  assert.equal(standaloneTillOnly.isConfigured, true);
+  assert.equal(standaloneTillOnly.shortCode, '887766');
+  assert.equal(standaloneTillOnly.partyB, '887766');
+  assert.equal(standaloneTillOnly.tillNumber, '887766');
+
+  const invalidTill = resolveMpesaConfig({
+    MPESA_CONSUMER_KEY: 'key123',
+    MPESA_CONSUMER_SECRET: 'sec123',
+    MPESA_SHORTCODE: '123456',
+    MPESA_TILL_NUMBER: 'not-a-till',
+    MPESA_PASSKEY: 'pass123',
+  });
+  assert.equal(invalidTill.isConfigured, false);
+  assert.equal(invalidTill.tillNumber, '');
+
+  const paybillOverride = resolveMpesaConfig({
+    MPESA_CONSUMER_KEY: 'key123',
+    MPESA_CONSUMER_SECRET: 'sec123',
+    MPESA_SHORTCODE: '174379',
+    MPESA_PASSKEY: 'pass123',
+    MPESA_TRANSACTION_TYPE: 'CustomerPayBillOnline',
+  });
+  assert.equal(paybillOverride.isConfigured, true);
+  assert.equal(paybillOverride.transactionType, 'CustomerPayBillOnline');
+  assert.equal(paybillOverride.partyB, '174379');
+  assert.equal(paybillOverride.tillNumber, '');
 });
 
 test('callback HMAC token signs per order and rejects tampering', () => {

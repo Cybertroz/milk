@@ -199,7 +199,7 @@ export function Header({
   };
 
   const navPillClass = (isActive: boolean) =>
-    `whitespace-nowrap shrink-0 rounded-lg px-2 xl:px-3 py-1.5 text-[12px] xl:text-[13px] font-semibold transition-all duration-200 active:scale-[0.97] min-h-[38px] md:min-h-[32px] inline-flex items-center ${
+    `whitespace-nowrap shrink-0 rounded-lg px-2 2xl:px-2.5 py-1 text-[11.5px] 2xl:text-[12.5px] font-semibold transition-all duration-200 active:scale-[0.97] min-h-[36px] md:min-h-[30px] inline-flex items-center ${
       isActive
         ? 'bg-[#27a8ec] text-[#0d2433] shadow-xs font-bold'
         : 'text-white/90 hover:bg-white/15 hover:text-white'
@@ -223,7 +223,7 @@ export function Header({
       />
 
       <div className="site-container">
-        <div className="flex flex-nowrap md:flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-3 gap-y-1 py-1.5 sm:py-2 xl:h-[74px] xl:py-0">
+        <div className="flex flex-nowrap md:flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-2.5 gap-y-1 py-1.5 sm:py-2 xl:h-[62px] xl:py-0">
           {/* Left: Clean Cooperative Logo */}
           <a
             href="#home"
@@ -288,7 +288,7 @@ export function Header({
                   e.preventDefault();
                   handleNavClick('about');
                 }}
-                className="whitespace-nowrap shrink-0 pl-2 xl:pl-3 pr-0.5 py-1.5 text-[12px] xl:text-[13px] font-semibold"
+                className="whitespace-nowrap shrink-0 pl-2 2xl:pl-2.5 pr-0.5 py-1 text-[11.5px] 2xl:text-[12.5px] font-semibold"
               >
                 About us
               </a>
@@ -416,7 +416,7 @@ export function Header({
                   e.preventDefault();
                   handleNavClick('shop');
                 }}
-                className="whitespace-nowrap shrink-0 pl-2 xl:pl-3 pr-0.5 py-1.5 text-[12px] xl:text-[13px] font-semibold"
+                className="whitespace-nowrap shrink-0 pl-2 2xl:pl-2.5 pr-0.5 py-1 text-[11.5px] 2xl:text-[12.5px] font-semibold"
               >
                 Shop
               </a>
@@ -600,7 +600,7 @@ export function Header({
           </nav>
 
           {/* Right: Interactive Search Toggle, Profile, Cart & Mobile Toggle */}
-          <div className="order-2 xl:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="order-2 xl:order-3 flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               data-testid="header-search-toggle"
@@ -613,14 +613,14 @@ export function Header({
               aria-expanded={searchOpen}
               aria-label="Search dairy products and pages"
               title="Quick Search (Press /)"
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold border transition-all cursor-pointer min-h-[42px] min-w-[42px] sm:min-h-[40px] sm:min-w-[40px] ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold border transition-all cursor-pointer min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] ${
                 searchOpen
                   ? 'bg-[#27a8ec] text-[#0d2433] border-[#27a8ec]'
                   : 'bg-white/12 hover:bg-white/20 text-white border-white/25 hover:border-white/40'
               }`}
             >
-              <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden xl:inline text-[11px] uppercase tracking-wider">
+              <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden 2xl:inline text-[11px] uppercase tracking-wider">
                 Search
               </span>
             </button>
@@ -636,10 +636,10 @@ export function Header({
                     : 'Sign in or view My Orders'
                 }
                 title={authUser ? `Signed in: ${authUser.email}` : 'Sign in via Email & My Orders'}
-                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white px-2.5 sm:px-3 py-2 text-xs font-bold uppercase tracking-[0.06em] border border-white/25 hover:border-white/40 transition-all cursor-pointer min-h-[42px] min-w-[42px] sm:min-h-[40px]"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.05em] border border-white/25 hover:border-white/40 transition-all cursor-pointer min-h-[38px] min-w-[38px] sm:min-h-[36px]"
               >
                 <span className="relative inline-flex items-center">
-                  <User className="w-4 h-4 text-[#8fd5f7]" aria-hidden="true" />
+                  <User className="w-3.5 h-3.5 text-[#8fd5f7]" aria-hidden="true" />
                   {authUser && (
                     <span
                       data-testid="header-auth-dot"
@@ -648,13 +648,13 @@ export function Header({
                     />
                   )}
                 </span>
-                <span className="hidden min-[520px]:inline xl:inline max-w-[96px] truncate">
+                <span className="hidden min-[520px]:inline xl:inline max-w-[84px] truncate whitespace-nowrap">
                   {authUser ? authUser.displayName.split(' ')[0] : 'My Orders'}
                 </span>
                 {orderCount > 0 && (
                   <span
                     data-testid="header-order-count"
-                    className="inline-flex items-center justify-center min-w-[18px] sm:min-w-[20px] h-[18px] sm:h-[20px] px-1 rounded bg-[#27a8ec] text-[#0d2433] text-[10px] font-black tabular-nums"
+                    className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded bg-[#27a8ec] text-[#0d2433] text-[10px] font-black tabular-nums"
                   >
                     {orderCount}
                   </span>
@@ -667,9 +667,9 @@ export function Header({
               type="button"
               onClick={onOpenCart}
               aria-label={`Open shopping cart with ${cartCount} items`}
-              className="btn-shine inline-flex items-center justify-center gap-1 sm:gap-2 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] px-2.5 xl:px-3.5 py-2 text-xs font-bold uppercase tracking-[0.1em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[42px] sm:min-h-[40px]"
+              className="btn-shine inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] px-2.5 xl:px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[38px] sm:min-h-[36px] whitespace-nowrap"
             >
-              <ShoppingBag className="w-4 h-4 text-[#0d2433]" aria-hidden="true" />
+              <ShoppingBag className="w-3.5 h-3.5 text-[#0d2433]" aria-hidden="true" />
               <span className="hidden sm:inline tabular-nums">
                 {cartCount > 0 && cartSubtotalKes > 0
                   ? `KES ${cartSubtotalKes}`
@@ -678,7 +678,7 @@ export function Header({
               <span
                 key={cartPulseKey}
                 data-testid="cart-count"
-                className={`inline-flex items-center justify-center min-w-[20px] sm:min-w-[22px] h-[20px] sm:h-[22px] px-1 sm:px-1.5 rounded bg-[#0d2433] text-white text-[11px] font-extrabold tabular-nums ${
+                className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded bg-[#0d2433] text-white text-[10px] font-extrabold tabular-nums ${
                   cartPulseKey > 0 ? 'animate-cart-pop' : ''
                 }`}
               >

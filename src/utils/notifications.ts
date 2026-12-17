@@ -124,9 +124,9 @@ export function buildOrderStageNotificationCopy(
   const webTrackUrl = cleanOrigin ? `${cleanOrigin}/#track=${encodeURIComponent(safeOrderNo)}` : '';
   const paymentNote =
     order.paymentMethod === 'mpesa' && order.paymentStatus === 'paid'
-      ? `M-Pesa Paid${order.mpesaReceiptNumber ? ` (${order.mpesaReceiptNumber})` : ''}`
+      ? `M-Pesa Till Paid${order.mpesaReceiptNumber ? ` (${order.mpesaReceiptNumber})` : ''}`
       : order.paymentMethod === 'mpesa'
-        ? 'M-Pesa Pending'
+        ? 'M-Pesa Till Pending'
         : 'Cash on Delivery';
 
   let headline = `Order #${safeOrderNo} confirmed`;

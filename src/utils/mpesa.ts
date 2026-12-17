@@ -13,6 +13,7 @@ export interface MpesaRuntimeConfig {
   consumerSecret: string;
   shortCode: string;
   partyB: string;
+  tillNumber: string;
   passkey: string;
   transactionType: MpesaTransactionType;
   callbackBaseUrl: string;
@@ -89,15 +90,27 @@ export function resolveMpesaConfig(
 
   const consumerKey = (env.MPESA_CONSUMER_KEY ?? '').trim();
   const consumerSecret = (env.MPESA_CONSUMER_SECRET ?? '').trim();
-  const shortCode = (env.MPESA_SHORTCODE ?? '').trim();
-  const partyB = (env.MPESA_PARTY_B ?? shortCode).trim();
+  const rawTill = (env.MPESA_TILL_NUMBER ?? '').trim();
+  const rawPartyB = (env.MPESA_PARTY_B ?? '').trim();
+  const shortCode = (env.MPESA_SHORTCODE ?? '').trim() || rawTill;
   const passkey = (env.MPESA_PASSKEY ?? '').trim();
 
-  const rawTxType = (env.MPESA_TRANSACTION_TYPE ?? 'CustomerPayBillOnline').trim();
+  const rawTxType = (env.MPESA_TRANSACTION_TYPE ?? 'CustomerBuyGoodsOnline').trim();
   const transactionType: MpesaTransactionType =
-    rawTxType === 'CustomerBuyGoodsOnline'
-      ? 'CustomerBuyGoodsOnline'
-      : 'CustomerPayBillOnline';
+    rawTxType === 'CustomerPayBillOnline'
+      ? 'CustomerPayBillOnline'
+      : 'CustomerBuyGoodsOnline';
+
+  const resolvedPartyB =
+    transactionType === 'CustomerBuyGoodsOnline'
+      ? rawTill || rawPartyB || shortCode
+      : rawPartyB || shortCode;
+
+  const tillNumber =
+    transactionType === 'CustomerBuyGoodsOnline' &&
+    /^\d{4,10}$/.test(resolvedPartyB)
+      ? resolvedPartyB
+      : '';
 
   const configuredCallback = (env.MPESA_CALLBACK_URL ?? '').trim();
   let callbackBaseUrl = '';
@@ -130,8 +143,10 @@ export function resolveMpesaConfig(
     consumerKey &&
       consumerSecret &&
       shortCode &&
+      resolvedPartyB &&
       passkey &&
-      /^\d{4,10}$/.test(shortCode)
+      /^\d{4,10}$/.test(shortCode) &&
+      /^\d{4,10}$/.test(resolvedPartyB)
   );
 
   return {
@@ -140,7 +155,8 @@ export function resolveMpesaConfig(
     consumerKey,
     consumerSecret,
     shortCode,
-    partyB: partyB || shortCode,
+    partyB: resolvedPartyB,
+    tillNumber,
     passkey,
     transactionType,
     callbackBaseUrl,

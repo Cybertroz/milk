@@ -12,6 +12,7 @@ import type {
   DeliveryZoneId,
   FarmerServiceRequestRecord,
   FarmerServiceType,
+  SiteEditableContent,
 } from './src/types/dairy.ts';
 import {
   DELIVERY_ZONES,
@@ -81,6 +82,12 @@ import {
   resolveSafeHiggsfieldRequest,
 } from './src/utils/higgsfield.ts';
 
+import {
+  createDefaultSiteContent,
+  sanitizeSiteContentInput,
+  validateUploadedImageDataUrl,
+} from './src/utils/siteContent.ts';
+
 interface NewsletterSubscriber {
   email: string;
   subscribedAt: string;
@@ -93,11 +100,13 @@ interface StoreData {
   farmerRequests: FarmerServiceRequestRecord[];
   inquiries: ContactInquiryRecord[];
   adminCredentialHash?: string;
+  siteContent?: SiteEditableContent;
 }
 
 const DATA_DIR = process.env.VERCEL
   ? path.join('/tmp', 'limuru-dairy-data')
   : path.resolve(process.cwd(), 'data');
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 const STORE_PATH = path.join(DATA_DIR, 'limuru-dairy-store.json');
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -173,17 +182,28 @@ function buildCookieAttributes(req: Request, maxAgeSeconds: number): string {
 }
 
 function verifyMutationOrigin(req: Request): boolean {
-  const origin = req.get('origin');
-  if (!origin) return true;
   const rawHost = req.get('x-forwarded-host') || req.get('host') || '';
   const host = rawHost.split(',')[0].trim().toLowerCase();
-  if (!host) return true;
-  try {
-    const parsedOrigin = new URL(origin);
-    return parsedOrigin.host.toLowerCase() === host;
-  } catch {
-    return false;
+  const origin = req.get('origin');
+  if (origin) {
+    if (!host) return false;
+    try {
+      const parsedOrigin = new URL(origin);
+      return parsedOrigin.host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
   }
+  const referer = req.get('referer');
+  if (referer && host) {
+    try {
+      const parsedReferer = new URL(referer);
+      return parsedReferer.host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 let writeChain: Promise<void> = Promise.resolve();
@@ -202,6 +222,10 @@ async function ensureStoreFile(): Promise<StoreData> {
       adminCredentialHash:
         typeof parsed.adminCredentialHash === 'string'
           ? parsed.adminCredentialHash
+          : undefined,
+      siteContent:
+        parsed.siteContent && typeof parsed.siteContent === 'object'
+          ? sanitizeSiteContentInput(parsed.siteContent)
           : undefined,
     };
   } catch {
@@ -343,7 +367,12 @@ app.use((req, res, next) => {
   for (const [name, value] of Object.entries(secHeaders)) {
     res.setHeader(name, value);
   }
-  if (req.path.startsWith('/api/') && !req.path.endsWith('/stream')) {
+  if (
+    req.path.startsWith('/api/') &&
+    !req.path.endsWith('/stream') &&
+    !req.path.startsWith('/api/uploads/') &&
+    !(req.method === 'GET' && req.path === '/api/site-content')
+  ) {
     res.setHeader('Cache-Control', 'no-store');
   }
   next();
@@ -356,6 +385,130 @@ app.use((req, res, next) => {
   }
   return next();
 });
+
+// Serve admin-uploaded media assets safely in both dev and production builds
+app.get('/api/uploads/:filename', async (req, res) => {
+  const filename = String(req.params.filename || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,80}\.(png|jpg|jpeg|webp|gif)$/.test(filename)) {
+    return res.status(404).json({ error: 'Uploaded file not found.' });
+  }
+  try {
+    const resolvedPath = path.resolve(UPLOADS_DIR, filename);
+    if (!resolvedPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+      return res.status(403).end();
+    }
+    const fileBuf = await fs.readFile(resolvedPath);
+    const ext = path.extname(filename).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.gif'
+            ? 'image/gif'
+            : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(fileBuf);
+  } catch {
+    return res.status(404).json({ error: 'Uploaded file not found.' });
+  }
+});
+
+// Admin image upload endpoint (scoped 8MB JSON payload limit before global 32kb parser)
+app.post(
+  '/api/admin/upload-image',
+  enforceRateLimit(writeLimiter),
+  express.json({ limit: '8mb', strict: true }),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    }
+
+    const body = req.body as { dataUrl?: unknown; label?: unknown };
+    const validated = validateUploadedImageDataUrl(body.dataUrl);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    try {
+      await fs.mkdir(UPLOADS_DIR, { recursive: true });
+      const id = `img_${Date.now()}_${crypto.randomBytes(5).toString('hex')}`;
+      const filename = `${id}.${validated.ext}`;
+      const targetPath = path.join(UPLOADS_DIR, filename);
+      await fs.writeFile(targetPath, validated.buffer, { mode: 0o644 });
+
+      const cleanLabel =
+        sanitizeTextInput(body.label, 100) ||
+        `Uploaded Photo (${new Date().toLocaleDateString()})`;
+      const record = {
+        id,
+        url: `/api/uploads/${filename}`,
+        label: cleanLabel,
+        uploadedAt: new Date().toISOString(),
+      };
+
+      const uploadedImages = await updateStore((store) => {
+        const current = store.siteContent ?? createDefaultSiteContent();
+        const nextUploads = [record, ...(current.uploadedImages ?? [])].slice(0, 80);
+        store.siteContent = {
+          ...current,
+          uploadedImages: nextUploads,
+          updatedAt: new Date().toISOString(),
+          updatedBy: adminActor.actor,
+        };
+        return nextUploads;
+      });
+
+      return res.status(201).json({ ok: true, image: record, uploadedImages });
+    } catch {
+      return res.status(500).json({ error: 'Unable to save uploaded image.' });
+    }
+  }
+);
+
+// Admin Site cPanel save endpoint (scoped 512kb JSON limit)
+app.put(
+  '/api/admin/site-content',
+  enforceRateLimit(authLimiter),
+  express.json({ limit: '512kb', strict: true }),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    }
+
+    try {
+      const sanitized = sanitizeSiteContentInput(req.body, adminActor.actor);
+      const saved = await updateStore((store) => {
+        const existingUploads = store.siteContent?.uploadedImages ?? [];
+        const mergedUploads =
+          sanitized.uploadedImages.length > 0 ? sanitized.uploadedImages : existingUploads;
+        const nextContent: SiteEditableContent = {
+          ...sanitized,
+          uploadedImages: mergedUploads,
+          version: (store.siteContent?.version ?? 1) + 1,
+        };
+        store.siteContent = nextContent;
+        return nextContent;
+      });
+      return res.json({ ok: true, content: saved });
+    } catch {
+      return res.status(500).json({ error: 'Unable to save site content updates.' });
+    }
+  }
+);
 
 app.use(
   express.json({
@@ -557,8 +710,7 @@ app.post(
       }
 
       const sessionUser = extractAuthenticatedUser(req);
-      const verifiedEmail =
-        sessionUser?.email || sanitizeAndValidateEmail(rawForm.email);
+      const verifiedEmail = sessionUser?.email;
 
       if (!verifiedEmail) {
         return res.status(401).json({
@@ -810,11 +962,11 @@ app.post(
 );
 
 // Real-Time WhatsApp Business Cloud API Bot Webhook (Meta Verification Challenge)
-app.get('/api/whatsapp/webhook', (req, res) => {
+app.get('/api/whatsapp/webhook', enforceRateLimit(lookupLimiter), (req, res) => {
   const config = resolveNotificationConfig(process.env);
   const mode = String(req.query['hub.mode'] || '');
   const token = String(req.query['hub.verify_token'] || '');
-  const challenge = String(req.query['hub.challenge'] || '');
+  const challenge = sanitizeTextInput(req.query['hub.challenge'], 128);
 
   if (
     mode === 'subscribe' &&
@@ -828,9 +980,12 @@ app.get('/api/whatsapp/webhook', (req, res) => {
 });
 
 // Real-Time WhatsApp Business Cloud API Incoming Customer Tracking Bot
-app.post('/api/whatsapp/webhook', requireJsonBody, async (req, res) => {
+app.post('/api/whatsapp/webhook', enforceRateLimit(writeLimiter), requireJsonBody, async (req, res) => {
   try {
     const config = resolveNotificationConfig(process.env);
+    if (config.whatsappProvider === 'meta_cloud' && !config.waAppSecret) {
+      return res.status(403).json({ error: 'WhatsApp webhook signature secret is required.' });
+    }
     if (config.waAppSecret) {
       const rawBody = (req as Request & { rawBody?: Buffer }).rawBody ?? JSON.stringify(req.body);
       const sig = req.get('x-hub-signature-256');
@@ -900,11 +1055,24 @@ app.post('/api/whatsapp/webhook', requireJsonBody, async (req, res) => {
 });
 
 function getRequestPublicOrigin(req: Request): string | undefined {
+  const configuredAppUrl = process.env.APP_URL?.trim();
+  if (configuredAppUrl) {
+    try {
+      const parsed = new URL(configuredAppUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore invalid APP_URL and fall back to validated request host
+    }
+  }
   const rawProto = req.get('x-forwarded-proto') || req.protocol || 'https';
   const proto = rawProto.split(',')[0].trim() === 'http' ? 'http' : 'https';
   const rawHost = req.get('x-forwarded-host') || req.get('host') || '';
-  const host = rawHost.split(',')[0].trim();
-  if (!host) return process.env.APP_URL?.trim() || undefined;
+  const host = rawHost.split(',')[0].trim().toLowerCase();
+  if (!host || !/^[a-z0-9.-]+(?::\d{1,5})?$/.test(host)) {
+    return undefined;
+  }
   return `${proto}://${host}`;
 }
 
@@ -919,6 +1087,7 @@ app.get('/api/mpesa/config', (req, res) => {
       mpesaConfig.transactionType === 'CustomerBuyGoodsOnline'
         ? 'M-Pesa Buy Goods Till'
         : 'M-Pesa Paybill',
+    ...(mpesaConfig.tillNumber ? { tillNumber: mpesaConfig.tillNumber } : {}),
     simulationAvailable: !mpesaConfig.isConfigured,
   });
 });
@@ -959,8 +1128,7 @@ app.post(
       }
 
       const sessionUser = extractAuthenticatedUser(req);
-      const verifiedEmail =
-        sessionUser?.email || sanitizeAndValidateEmail(rawForm.email);
+      const verifiedEmail = sessionUser?.email;
 
       if (!verifiedEmail) {
         return res.status(401).json({
@@ -1041,7 +1209,9 @@ app.post(
         checkoutRequestId = `SBX_${crypto.randomBytes(6).toString('hex')}`;
         merchantRequestId = `SBX_REQ_${crypto.randomBytes(4).toString('hex')}`;
         paymentMessage =
-          'Daraja credentials are not set yet—using interactive Sandbox Preview to verify STK Push.';
+          mpesaConfig.transactionType === 'CustomerBuyGoodsOnline'
+            ? 'Daraja credentials are not set yet—using interactive Buy Goods Till Sandbox Preview to verify automated STK Push.'
+            : 'Daraja credentials are not set yet—using interactive Sandbox Preview to verify STK Push.';
       }
 
       const pendingReceipt = await updateStore((store) => {
@@ -1066,6 +1236,11 @@ app.post(
         mode,
         env: mpesaConfig.env,
         transactionType: mpesaConfig.transactionType,
+        accountTypeLabel:
+          mpesaConfig.transactionType === 'CustomerBuyGoodsOnline'
+            ? 'M-Pesa Buy Goods Till'
+            : 'M-Pesa Paybill',
+        ...(mpesaConfig.tillNumber ? { tillNumber: mpesaConfig.tillNumber } : {}),
         order: pendingReceipt,
         lookupToken,
       });
@@ -1295,7 +1470,10 @@ app.post(
             .randomBytes(4)
             .toString('hex')
             .toUpperCase()}`;
-          record.paymentMessage = 'Simulated Sandbox M-Pesa payment confirmed.';
+          record.paymentMessage =
+            mpesaConfig.transactionType === 'CustomerBuyGoodsOnline'
+              ? 'Simulated Sandbox M-Pesa Buy Goods Till payment confirmed.'
+              : 'Simulated Sandbox M-Pesa Paybill payment confirmed.';
         } else {
           record.paymentStatus = 'cancelled';
           record.paymentMessage = 'Request cancelled by user in Sandbox Preview.';
@@ -1336,6 +1514,9 @@ app.post(
   requireJsonBody,
   async (req, res) => {
     try {
+      if (!verifyMutationOrigin(req)) {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
       const body = req.body as Partial<BulkQuoteRequest>;
 
       if (
@@ -1462,6 +1643,9 @@ app.post(
   requireJsonBody,
   async (req, res) => {
     try {
+      if (!verifyMutationOrigin(req)) {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
       const rawEmail = sanitizeTextInput(
         (req.body as { email?: unknown })?.email,
         160
@@ -1769,7 +1953,7 @@ app.post(
   }
 );
 
-app.get('/api/admin/overview', async (req, res) => {
+app.get('/api/admin/overview', enforceRateLimit(lookupLimiter), async (req, res) => {
   const adminActor = extractAdminActor(req);
   if (!adminActor) {
     return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
@@ -1790,13 +1974,20 @@ app.get('/api/admin/overview', async (req, res) => {
 
 app.patch(
   '/api/admin/orders/:orderNumber/status',
+  enforceRateLimit(authLimiter),
   requireJsonBody,
   async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
     const adminActor = extractAdminActor(req);
     if (!adminActor) {
       return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
     }
     const orderNumber = String(req.params.orderNumber || '').trim().toUpperCase();
+    if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
+      return res.status(400).json({ error: 'Invalid order reference format.' });
+    }
     const rawStatus = (req.body as { status?: unknown })?.status;
     if (
       rawStatus !== 'confirmed' &&
@@ -1837,13 +2028,20 @@ app.patch(
 
 app.patch(
   '/api/admin/farmer-requests/:requestId/status',
+  enforceRateLimit(authLimiter),
   requireJsonBody,
   async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
     const adminActor = extractAdminActor(req);
     if (!adminActor) {
       return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
     }
     const requestId = String(req.params.requestId || '').trim().toUpperCase();
+    if (!/^FRM-\d{4,10}$/.test(requestId)) {
+      return res.status(400).json({ error: 'Invalid farmer request ID format.' });
+    }
     const rawStatus = (req.body as { status?: unknown })?.status;
     if (rawStatus !== 'submitted' && rawStatus !== 'assigned' && rawStatus !== 'completed') {
       return res.status(400).json({ error: 'Invalid request status.' });
@@ -1865,13 +2063,20 @@ app.patch(
 
 app.patch(
   '/api/admin/inquiries/:inquiryId/status',
+  enforceRateLimit(authLimiter),
   requireJsonBody,
   async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
     const adminActor = extractAdminActor(req);
     if (!adminActor) {
       return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
     }
     const inquiryId = String(req.params.inquiryId || '').trim().toUpperCase();
+    if (!/^INQ-\d{4,10}$/.test(inquiryId)) {
+      return res.status(400).json({ error: 'Invalid inquiry ID format.' });
+    }
     const rawStatus = (req.body as { status?: unknown })?.status;
     if (rawStatus !== 'open' && rawStatus !== 'responded') {
       return res.status(400).json({ error: 'Invalid inquiry status.' });
@@ -1888,6 +2093,50 @@ app.patch(
       return res.status(404).json({ error: 'Inquiry not found.' });
     }
     return res.json({ inquiry: updated });
+  }
+);
+
+// Public Site cPanel read endpoint + admin reset endpoint
+app.get('/api/site-content', async (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=120');
+  try {
+    const store = await readStore();
+    return res.json({
+      ok: true,
+      content: store.siteContent ?? createDefaultSiteContent(),
+    });
+  } catch {
+    return res.json({
+      ok: true,
+      content: createDefaultSiteContent(),
+    });
+  }
+});
+
+app.post(
+  '/api/admin/site-content/reset',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    }
+    const resetContent = await updateStore((store) => {
+      const defaults = createDefaultSiteContent();
+      const nextContent: SiteEditableContent = {
+        ...defaults,
+        uploadedImages: store.siteContent?.uploadedImages ?? [],
+        updatedAt: new Date().toISOString(),
+        updatedBy: adminActor.actor,
+      };
+      store.siteContent = nextContent;
+      return nextContent;
+    });
+    return res.json({ ok: true, content: resetContent });
   }
 );
 
@@ -2092,11 +2341,18 @@ if (process.env.VERCEL) {
       app.use(
         express.static(distDir, {
           dotfiles: 'deny',
+          etag: true,
           index: 'index.html',
           maxAge: '7d',
           setHeaders(res, filePath) {
             if (filePath.endsWith(`${path.sep}index.html`) || filePath.endsWith('.json')) {
               res.setHeader('Cache-Control', 'no-cache');
+            } else if (
+              filePath.includes(`${path.sep}assets${path.sep}`) &&
+              !filePath.includes(`${path.sep}aistudio${path.sep}`) &&
+              /\.(js|css)$/i.test(filePath)
+            ) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
             } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
               res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
             }

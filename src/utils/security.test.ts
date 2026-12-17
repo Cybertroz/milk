@@ -92,6 +92,14 @@ test('isSensitiveHiddenPath blocks dotfiles, data directory, and traversal attem
   assert.equal(isSensitiveHiddenPath('/data/limuru-dairy-store.json'), true);
   assert.equal(isSensitiveHiddenPath('/%2e%2e/.env'), true);
   assert.equal(isSensitiveHiddenPath('/server.ts'), true);
+  assert.equal(isSensitiveHiddenPath('/vite.config.ts'), true);
+  assert.equal(isSensitiveHiddenPath('/firestore.rules'), true);
+  assert.equal(isSensitiveHiddenPath('/security_spec.md'), true);
+  assert.equal(isSensitiveHiddenPath('/wordpress/limuru-dairy-connector.php'), true);
+  assert.equal(isSensitiveHiddenPath('/src/utils/security.ts', { allowViteDevCache: false }), true);
+  assert.equal(isSensitiveHiddenPath('/src/assets/hero.webp', { allowViteDevCache: false }), false);
+  assert.equal(isSensitiveHiddenPath('/firebase-applet-config.json', { allowViteDevCache: false }), true);
+  assert.equal(isSensitiveHiddenPath('/firebase-applet-config.json', { allowViteDevCache: true }), false);
   assert.equal(isSensitiveHiddenPath('/.well-known/security.txt'), false);
   assert.equal(isSensitiveHiddenPath('/assets/aistudio/logo.png'), false);
   assert.equal(isSensitiveHiddenPath('/api/health'), false);
