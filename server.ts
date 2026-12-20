@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import compression from 'compression';
 import type {
@@ -23,6 +24,7 @@ import {
   validateBulkQuoteRequest,
   validateCheckoutForm,
 } from './src/utils/catalog.ts';
+import { getCmdRoutePath, isCmdRoutePath } from './src/utils/routing.ts';
 import crypto from 'node:crypto';
 import {
   MAX_CRATES_PER_PACK,
@@ -84,6 +86,8 @@ import {
 
 import {
   createDefaultSiteContent,
+  createFactorySiteContent,
+  mergeSiteContentWithOverrides,
   sanitizeSiteContentInput,
   validateUploadedImageDataUrl,
 } from './src/utils/siteContent.ts';
@@ -103,11 +107,14 @@ interface StoreData {
   siteContent?: SiteEditableContent;
 }
 
+const PROJECT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.VERCEL
   ? path.join('/tmp', 'limuru-dairy-data')
-  : path.resolve(process.cwd(), 'data');
+  : path.resolve(PROJECT_ROOT, 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 const STORE_PATH = path.join(DATA_DIR, 'limuru-dairy-store.json');
+const SRC_CONTENT_DIR = path.resolve(PROJECT_ROOT, 'src', 'content');
+const SITE_CONTENT_CODE_PATH = path.resolve(SRC_CONTENT_DIR, 'siteContentOverrides.json');
 const PORT = Number(process.env.PORT) || 3000;
 
 const MAX_STORED_ORDERS = 2000;
@@ -131,6 +138,17 @@ const authLimiter = new SlidingWindowRateLimiter({
   windowMs: 5 * 60_000,
   maxRequests: 25,
 });
+
+const adminLoginLimiter = new SlidingWindowRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 6,
+});
+
+const ADMIN_LOGIN_FAILURE_DELAY_MS = 250;
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const emailOtpStore = new EmailOtpStore();
 const SESSION_COOKIE_NAME = 'limuru_session';
@@ -182,6 +200,10 @@ function buildCookieAttributes(req: Request, maxAgeSeconds: number): string {
 }
 
 function verifyMutationOrigin(req: Request): boolean {
+  const fetchSite = (req.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return false;
+  }
   const rawHost = req.get('x-forwarded-host') || req.get('host') || '';
   const host = rawHost.split(',')[0].trim().toLowerCase();
   const origin = req.get('origin');
@@ -241,13 +263,103 @@ async function ensureStoreFile(): Promise<StoreData> {
   }
 }
 
-async function atomicWriteJson(targetPath: string, data: unknown): Promise<void> {
+async function atomicWriteJson(
+  targetPath: string,
+  data: unknown,
+  mode = 0o600
+): Promise<void> {
   const tmpPath = `${targetPath}.${process.pid}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), {
+  await fs.writeFile(tmpPath, `${JSON.stringify(data, null, 2)}\n`, {
     encoding: 'utf8',
-    mode: 0o600,
+    mode,
   });
   await fs.rename(tmpPath, targetPath);
+}
+
+async function syncSiteContentToCodeFile(
+  content: SiteEditableContent | null,
+  preservedUploads: SiteEditableContent['uploadedImages'] = []
+): Promise<boolean> {
+  if (process.env.VERCEL) return false;
+  if (!SITE_CONTENT_CODE_PATH.startsWith(SRC_CONTENT_DIR + path.sep)) {
+    return false;
+  }
+  try {
+    const dirStat = await fs.stat(SRC_CONTENT_DIR);
+    if (!dirStat.isDirectory()) return false;
+    const payload =
+      content === null
+        ? preservedUploads.length > 0
+          ? { uploadedImages: preservedUploads }
+          : {}
+        : content;
+    await atomicWriteJson(SITE_CONTENT_CODE_PATH, payload, 0o644);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readCodeSiteContent(): Promise<SiteEditableContent> {
+  try {
+    const raw = await fs.readFile(SITE_CONTENT_CODE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Object.keys(parsed).length > 0
+    ) {
+      return mergeSiteContentWithOverrides(createFactorySiteContent(), parsed);
+    }
+  } catch {
+    // Fallback to compiled default snapshot below
+  }
+  return createDefaultSiteContent();
+}
+
+async function reconcileStoreAndCodeSiteContent(): Promise<void> {
+  if (process.env.VERCEL) return;
+  try {
+    const store = await ensureStoreFile();
+    if (!store.siteContent) return;
+
+    let codeParsed: Partial<SiteEditableContent> | null = null;
+    try {
+      const raw = await fs.readFile(SITE_CONTENT_CODE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed) &&
+        Object.keys(parsed).length > 0
+      ) {
+        codeParsed = parsed as Partial<SiteEditableContent>;
+      }
+    } catch {
+      // Missing or invalid overrides file will be synced from runtime store below
+    }
+
+    const storeVersion = Number(store.siteContent.version) || 1;
+    const codeVersion = Number(codeParsed?.version) || 0;
+    const storeBuiltInsJson = JSON.stringify(store.siteContent.builtInModules ?? {});
+    const codeBuiltInsJson = JSON.stringify(codeParsed?.builtInModules ?? {});
+
+    if (
+      !codeParsed ||
+      storeVersion > codeVersion ||
+      (storeVersion === codeVersion && storeBuiltInsJson !== codeBuiltInsJson)
+    ) {
+      await syncSiteContentToCodeFile(store.siteContent);
+    } else if (codeVersion > storeVersion && codeParsed) {
+      const mergedFromCode = mergeSiteContentWithOverrides(createFactorySiteContent(), codeParsed);
+      await updateStore((latest) => {
+        latest.siteContent = mergedFromCode;
+      });
+    }
+  } catch {
+    // Non-fatal startup sync check
+  }
 }
 
 async function readStore(): Promise<StoreData> {
@@ -370,10 +482,35 @@ app.use((req, res, next) => {
   if (
     req.path.startsWith('/api/') &&
     !req.path.endsWith('/stream') &&
-    !req.path.startsWith('/api/uploads/') &&
-    !(req.method === 'GET' && req.path === '/api/site-content')
+    !req.path.startsWith('/api/uploads/')
   ) {
     res.setHeader('Cache-Control', 'no-store');
+  }
+  const isPrivateCmdRoute = isCmdRoutePath(req.path, getCmdRoutePath());
+  const isPrivateAdminApi = req.path.startsWith('/api/admin/');
+  if (isPrivateCmdRoute || isPrivateAdminApi) {
+    const lockedCacheControl = 'no-store, no-cache, must-revalidate';
+    const lockedRobots = 'noindex, nofollow, noarchive';
+    const lockedReferrer = 'no-referrer';
+    res.setHeader('X-Robots-Tag', lockedRobots);
+    res.setHeader('Referrer-Policy', lockedReferrer);
+    res.setHeader('Cache-Control', lockedCacheControl);
+    res.setHeader('Pragma', 'no-cache');
+    // Prevent Vite dev middleware or static fallback handlers from downgrading privacy headers.
+    const originalSetHeader = res.setHeader.bind(res);
+    res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+      const lower = name.toLowerCase();
+      if (lower === 'cache-control') {
+        return originalSetHeader(name, lockedCacheControl);
+      }
+      if (lower === 'x-robots-tag') {
+        return originalSetHeader(name, lockedRobots);
+      }
+      if (lower === 'referrer-policy') {
+        return originalSetHeader(name, lockedReferrer);
+      }
+      return originalSetHeader(name, value);
+    }) as typeof res.setHeader;
   }
   next();
 });
@@ -455,19 +592,26 @@ app.post(
         uploadedAt: new Date().toISOString(),
       };
 
-      const uploadedImages = await updateStore((store) => {
+      const updatedSiteContent = await updateStore((store) => {
         const current = store.siteContent ?? createDefaultSiteContent();
         const nextUploads = [record, ...(current.uploadedImages ?? [])].slice(0, 80);
-        store.siteContent = {
+        const nextContent: SiteEditableContent = {
           ...current,
           uploadedImages: nextUploads,
           updatedAt: new Date().toISOString(),
           updatedBy: adminActor.actor,
         };
-        return nextUploads;
+        store.siteContent = nextContent;
+        return nextContent;
       });
+      const writtenToCode = await syncSiteContentToCodeFile(updatedSiteContent);
 
-      return res.status(201).json({ ok: true, image: record, uploadedImages });
+      return res.status(201).json({
+        ok: true,
+        image: record,
+        uploadedImages: updatedSiteContent.uploadedImages,
+        writtenToCode,
+      });
     } catch {
       return res.status(500).json({ error: 'Unable to save uploaded image.' });
     }
@@ -491,19 +635,26 @@ app.put(
 
     try {
       const sanitized = sanitizeSiteContentInput(req.body, adminActor.actor);
+      const codeBaseline = await readCodeSiteContent();
       const saved = await updateStore((store) => {
         const existingUploads = store.siteContent?.uploadedImages ?? [];
         const mergedUploads =
           sanitized.uploadedImages.length > 0 ? sanitized.uploadedImages : existingUploads;
+        const baseVersion = Math.max(
+          store.siteContent?.version ?? 1,
+          codeBaseline.version ?? 1,
+          sanitized.version ?? 1
+        );
         const nextContent: SiteEditableContent = {
           ...sanitized,
           uploadedImages: mergedUploads,
-          version: (store.siteContent?.version ?? 1) + 1,
+          version: baseVersion + 1,
         };
         store.siteContent = nextContent;
         return nextContent;
       });
-      return res.json({ ok: true, content: saved });
+      const writtenToCode = await syncSiteContentToCodeFile(saved);
+      return res.json({ ok: true, content: saved, writtenToCode });
     } catch {
       return res.status(500).json({ error: 'Unable to save site content updates.' });
     }
@@ -1858,7 +2009,7 @@ function extractAdminActor(req: Request): { actor: string; method: 'email' | 'pa
   return null;
 }
 
-app.get('/api/admin/status', async (req, res) => {
+app.get('/api/admin/status', enforceRateLimit(lookupLimiter), async (req, res) => {
   const adminActor = extractAdminActor(req);
   if (adminActor) {
     return res.json({
@@ -1880,7 +2031,7 @@ app.get('/api/admin/status', async (req, res) => {
 // One-time first-run admin passcode setup (active ONLY when ADMIN_PASSCODE env is unset and no hash exists yet)
 app.post(
   '/api/admin/claim',
-  enforceRateLimit(authLimiter),
+  enforceRateLimit(adminLoginLimiter),
   requireJsonBody,
   async (req, res) => {
     if (!verifyMutationOrigin(req)) {
@@ -1905,6 +2056,7 @@ app.post(
     });
 
     if (!claimed) {
+      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
       return res.status(409).json({
         error: 'Admin access has already been claimed. Please sign in with the existing passcode.',
       });
@@ -1918,7 +2070,7 @@ app.post(
 // Verify staff admin passcode against ADMIN_PASSCODE env (takes precedence) or claimed scrypt hash
 app.post(
   '/api/admin/login',
-  enforceRateLimit(authLimiter),
+  enforceRateLimit(adminLoginLimiter),
   requireJsonBody,
   async (req, res) => {
     if (!verifyMutationOrigin(req)) {
@@ -1932,6 +2084,7 @@ app.post(
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
     if (envPasscode) {
       if (!timingSafeEqualAscii(rawPasscode, envPasscode)) {
+        await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
         return res.status(401).json({ error: 'Incorrect staff passcode.' });
       }
       const token = createSignedAdminSessionToken('dispatch-staff');
@@ -1945,6 +2098,7 @@ app.post(
       });
     }
     if (!verifyAdminPasscodeHash(rawPasscode, store.adminCredentialHash)) {
+      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
       return res.status(401).json({ error: 'Incorrect staff passcode.' });
     }
 
@@ -2098,17 +2252,17 @@ app.patch(
 
 // Public Site cPanel read endpoint + admin reset endpoint
 app.get('/api/site-content', async (_req, res) => {
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=120');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     const store = await readStore();
     return res.json({
       ok: true,
-      content: store.siteContent ?? createDefaultSiteContent(),
+      content: store.siteContent ?? (await readCodeSiteContent()),
     });
   } catch {
     return res.json({
       ok: true,
-      content: createDefaultSiteContent(),
+      content: await readCodeSiteContent(),
     });
   }
 });
@@ -2126,7 +2280,7 @@ app.post(
       return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
     }
     const resetContent = await updateStore((store) => {
-      const defaults = createDefaultSiteContent();
+      const defaults = createFactorySiteContent();
       const nextContent: SiteEditableContent = {
         ...defaults,
         uploadedImages: store.siteContent?.uploadedImages ?? [],
@@ -2136,7 +2290,11 @@ app.post(
       store.siteContent = nextContent;
       return nextContent;
     });
-    return res.json({ ok: true, content: resetContent });
+    const writtenToCode = await syncSiteContentToCodeFile(
+      null,
+      resetContent.uploadedImages
+    );
+    return res.json({ ok: true, content: resetContent, writtenToCode });
   }
 );
 
@@ -2336,8 +2494,10 @@ if (process.env.VERCEL) {
   registerErrorHandler(app);
 } else {
   (async () => {
+    await reconcileStoreAndCodeSiteContent();
+
     if (isProd) {
-      const distDir = path.resolve(process.cwd(), 'dist');
+      const distDir = path.resolve(PROJECT_ROOT, 'dist');
       app.use(
         express.static(distDir, {
           dotfiles: 'deny',
@@ -2363,13 +2523,18 @@ if (process.env.VERCEL) {
         if (isSensitiveHiddenPath(req.path)) {
           return res.status(404).end();
         }
-        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader(
+          'Cache-Control',
+          isCmdRoutePath(req.path, getCmdRoutePath())
+            ? 'no-store, no-cache, must-revalidate'
+            : 'no-cache'
+        );
         return res.sendFile(path.join(distDir, 'index.html'));
       });
     } else {
       app.use(
         '/assets',
-        express.static(path.resolve(process.cwd(), 'public/assets'), {
+        express.static(path.resolve(PROJECT_ROOT, 'public/assets'), {
           dotfiles: 'deny',
           maxAge: '1h',
           setHeaders(res) {

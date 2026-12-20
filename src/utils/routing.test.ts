@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_CMD_ROUTE_SLUG,
   buildBrowserUrl,
   buildHashUrl,
+  getCmdHashUrl,
+  getCmdRoutePath,
   getPageMetadata,
+  isCmdRoutePath,
   parseBrowserRoute,
   parseHashRoute,
 } from './routing';
@@ -17,7 +21,10 @@ test('parseHashRoute maps top-level menu hashes cleanly', () => {
   assert.deepEqual(parseHashRoute('#gallery'), { page: 'gallery' });
   assert.deepEqual(parseHashRoute('#media'), { page: 'media' });
   assert.deepEqual(parseHashRoute('#farmer-services'), { page: 'farmer-services' });
-  assert.deepEqual(parseHashRoute('#certifications'), { page: 'certifications' });
+  assert.deepEqual(parseHashRoute('#certifications'), { page: 'home' });
+  assert.deepEqual(parseHashRoute('#admin'), { page: 'home' });
+  assert.deepEqual(parseHashRoute('#cmd'), { page: 'home' });
+  assert.deepEqual(parseHashRoute(getCmdHashUrl()), { page: 'admin' });
 });
 
 test('parseHashRoute resolves short and prefixed About Us section links', () => {
@@ -66,6 +73,22 @@ test('parseBrowserRoute and buildBrowserUrl support clean SEO paths and fallback
   });
   assert.equal(buildBrowserUrl('home'), '/');
   assert.equal(buildBrowserUrl('shop'), '/shop');
+  assert.equal(buildBrowserUrl('admin'), getCmdRoutePath());
+  assert.equal(buildHashUrl('admin'), `#${DEFAULT_CMD_ROUTE_SLUG}`);
+  assert.deepEqual(parseBrowserRoute('/admin', ''), { page: 'home' });
+  assert.deepEqual(parseBrowserRoute('/cmd', ''), { page: 'home' });
+  assert.deepEqual(parseBrowserRoute('/%61dmin', ''), { page: 'home' });
+  assert.deepEqual(parseBrowserRoute('/%E0%A4%A', ''), { page: 'home' });
+  assert.deepEqual(parseBrowserRoute(getCmdRoutePath(), ''), { page: 'admin' });
+  assert.deepEqual(parseBrowserRoute(`/${DEFAULT_CMD_ROUTE_SLUG.toUpperCase()}/`, ''), {
+    page: 'admin',
+  });
+  assert.deepEqual(parseHashRoute('#maziwa-cmd%2d9k4p'), { page: 'admin' });
+  assert.equal(isCmdRoutePath('/maziwa-cmd%2d9k4p', getCmdRoutePath()), true);
+  assert.equal(isCmdRoutePath('/Maziwa-Cmd-9K4P///', getCmdRoutePath()), true);
+  assert.equal(isCmdRoutePath('/maziwa-cmd-9k4p/sub', getCmdRoutePath()), true);
+  assert.equal(isCmdRoutePath('/admin', getCmdRoutePath()), false);
+  assert.equal(isCmdRoutePath('/%E0%A4%A', getCmdRoutePath()), false);
   assert.equal(buildBrowserUrl('about', 'partnerships'), '/about#partnerships');
   assert.match(getPageMetadata('shop').title, /Shop Limuru Fresh/i);
 });
@@ -78,5 +101,22 @@ test('filterCooperativeLocations filters collection centres and retail stockists
   const stockists = filterCooperativeLocations('', 'stockist');
   assert.ok(stockists.length >= 4);
   assert.ok(stockists.every((loc) => loc.category === 'stockist'));
+});
+
+test('getPageMetadata uses custom cPanel page headings in browser document titles', async () => {
+  const { createDefaultSiteContent, getResolvedPageSections } = await import('./siteContent');
+  const baseSections = getResolvedPageSections(createDefaultSiteContent());
+  const sections = {
+    ...baseSections,
+    farmerServices: {
+      ...baseSections.farmerServices,
+      heading: 'Extension Services',
+    },
+  };
+
+  assert.equal(
+    getPageMetadata('farmer-services', sections).title,
+    'Extension Services, Collection Centres & Stockists | Limuru Dairy'
+  );
 });
 

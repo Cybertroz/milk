@@ -342,16 +342,6 @@ export function InsidePlantSection({
             </p>
           </div>
 
-          {onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('certifications')}
-              className="btn-shine inline-flex items-center gap-2 bg-[#eef8fe] hover:bg-[#dff1fb] border border-[#c3e8fb] px-5 py-3 text-xs font-bold uppercase tracking-wider text-[#0d2433] transition-colors cursor-pointer self-start min-[861px]:self-auto shrink-0 rounded-xl"
-            >
-              <span>Inspect certifications</span>
-              <ArrowRight className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
-            </button>
-          )}
         </div>
 
         <div className="layout-split-6-6 gap-6 sm:gap-8 items-stretch">

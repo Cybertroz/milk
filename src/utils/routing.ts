@@ -1,4 +1,4 @@
-import type { PageRoute } from '../types/dairy';
+import type { CmsPageSectionsContent, PageRoute } from '../types/dairy';
 
 export interface ParsedHashRoute {
   page?: PageRoute;
@@ -18,8 +18,80 @@ const ABOUT_SECTION_ALIASES: Record<string, string> = {
   partners: 'partnerships',
 };
 
+export const DEFAULT_CMD_ROUTE_SLUG = 'maziwa-cmd-9k4p';
+
+const VALID_CMD_SLUG_RE = /^[a-z0-9][a-z0-9-]{4,48}$/;
+
+export function getCmdRouteSlug(): string {
+  try {
+    const meta = import.meta as unknown as {
+      env?: { VITE_CMD_ROUTE_SLUG?: string };
+    };
+    const fromVite = meta?.env?.VITE_CMD_ROUTE_SLUG?.trim().toLowerCase();
+    if (fromVite && VALID_CMD_SLUG_RE.test(fromVite)) {
+      return fromVite;
+    }
+  } catch {
+    // Non-Vite runtime (e.g., node:test or Express)
+  }
+  try {
+    const fromNode =
+      typeof process !== 'undefined'
+        ? process.env?.CMD_ROUTE_SLUG?.trim().toLowerCase() ||
+          process.env?.VITE_CMD_ROUTE_SLUG?.trim().toLowerCase()
+        : undefined;
+    if (fromNode && VALID_CMD_SLUG_RE.test(fromNode)) {
+      return fromNode;
+    }
+  } catch {
+    // Browser environment without process
+  }
+  return DEFAULT_CMD_ROUTE_SLUG;
+}
+
+export function getCmdRoutePath(): string {
+  return `/${getCmdRouteSlug()}`;
+}
+
+export function getCmdHashUrl(): string {
+  return `#${getCmdRouteSlug()}`;
+}
+
+function safeDecodeRouteSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return '';
+  }
+}
+
+export function isCmdRoutePath(
+  pathname: string,
+  cmdPath: string = getCmdRoutePath()
+): boolean {
+  const decoded = safeDecodeRouteSegment(pathname);
+  if (!decoded) return false;
+  const normalized = decoded
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  const target = cmdPath.replace(/\/+$/, '').toLowerCase();
+  return normalized === target || normalized.startsWith(`${target}/`);
+}
+
 export function parseHashRoute(hash: string): ParsedHashRoute {
-  const cleaned = hash.replace(/^#\/?/, '').trim().toLowerCase();
+  const decoded = safeDecodeRouteSegment(hash);
+  if (!decoded && hash) {
+    return { page: 'home' };
+  }
+  const cleaned = decoded
+    .replace(/^#\/?/, '')
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/\/+$/, '')
+    .trim()
+    .toLowerCase();
 
   if (!cleaned || cleaned === 'home') {
     return { page: 'home' };
@@ -47,10 +119,6 @@ export function parseHashRoute(hash: string): ParsedHashRoute {
     return { page: 'farmer-services' };
   }
 
-  if (cleaned === 'certifications') {
-    return { page: 'certifications' };
-  }
-
   if (cleaned === 'shop') {
     return { page: 'shop' };
   }
@@ -63,7 +131,7 @@ export function parseHashRoute(hash: string): ParsedHashRoute {
     return { page: 'media' };
   }
 
-  if (cleaned === 'admin') {
+  if (cleaned === getCmdRouteSlug()) {
     return { page: 'admin' };
   }
 
@@ -71,6 +139,9 @@ export function parseHashRoute(hash: string): ParsedHashRoute {
 }
 
 export function buildHashUrl(page: PageRoute, sectionId?: string): string {
+  if (page === 'admin') {
+    return getCmdHashUrl();
+  }
   if (sectionId && ABOUT_SECTION_ALIASES[sectionId]) {
     return `#${ABOUT_SECTION_ALIASES[sectionId]}`;
   }
@@ -84,7 +155,16 @@ export function parseBrowserRoute(pathname: string, hash: string): ParsedHashRou
   if (hash && hash !== '#') {
     return parseHashRoute(hash);
   }
-  const cleanPath = pathname.replace(/^\/+|\/+$/g, '').trim().toLowerCase();
+  const decoded = safeDecodeRouteSegment(pathname);
+  if (!decoded && pathname) {
+    return { page: 'home' };
+  }
+  const cleanPath = decoded
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/+/g, '/')
+    .trim()
+    .toLowerCase();
   if (!cleanPath || cleanPath === 'home' || cleanPath === 'index.html') {
     return { page: 'home' };
   }
@@ -92,6 +172,9 @@ export function parseBrowserRoute(pathname: string, hash: string): ParsedHashRou
 }
 
 export function buildBrowserUrl(page: PageRoute, sectionId?: string): string {
+  if (page === 'admin') {
+    return getCmdRoutePath();
+  }
   if (sectionId && ABOUT_SECTION_ALIASES[sectionId]) {
     return `/about#${ABOUT_SECTION_ALIASES[sectionId]}`;
   }
@@ -101,22 +184,27 @@ export function buildBrowserUrl(page: PageRoute, sectionId?: string): string {
   return page === 'home' ? '/' : `/${page}`;
 }
 
-export function getPageMetadata(page: PageRoute): { title: string } {
+export function getPageMetadata(
+  page: PageRoute,
+  sections?: Partial<CmsPageSectionsContent>
+): { title: string } {
+  const farmerServicesTitle = sections?.farmerServices?.heading || 'Farmer Services';
+  const galleryTitle = sections?.gallery?.heading || 'Gallery';
+  const mediaTitle = sections?.media?.heading || 'Media Centre';
+
   switch (page) {
     case 'shop':
       return { title: 'Shop Limuru Fresh & Relish Yoghurt | Limuru Dairy Co-op' };
     case 'about':
       return { title: 'About Us & Heritage Since 1962 | Limuru Dairy Co-op' };
     case 'farmer-services':
-      return { title: 'Farmer Services, Collection Centres & Stockists | Limuru Dairy' };
-    case 'certifications':
-      return { title: 'KEBS & Kenya Dairy Board Certifications | Limuru Dairy' };
+      return { title: `${farmerServicesTitle}, Collection Centres & Stockists | Limuru Dairy` };
     case 'gallery':
-      return { title: 'Cooperative Photo Gallery | Limuru Dairy Co-op' };
+      return { title: `Cooperative Photo ${galleryTitle} | Limuru Dairy Co-op` };
     case 'media':
-      return { title: 'Media Centre & Releases | Limuru Dairy Co-op' };
+      return { title: `${mediaTitle} & Releases | Limuru Dairy Co-op` };
     case 'admin':
-      return { title: 'Dispatch Admin Portal | Limuru Dairy Co-op' };
+      return { title: 'Site cPanel & CMD Console | Limuru Dairy Co-op' };
     default:
       return { title: "Limuru Dairy Farmers' Co-operative Society | Limuru Fresh & Relish" };
   }

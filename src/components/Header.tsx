@@ -17,6 +17,8 @@ import {
   getFlavourCardGroups,
 } from '../utils/catalog';
 import { buildHashUrl } from '../utils/routing';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getResolvedPageSections } from '../utils/siteContent';
 import { LimuruDairyLogo, ResilientImage } from './BrandMark';
 
 interface HeaderProps {
@@ -35,14 +37,6 @@ interface HeaderProps {
   onOpenProfile?: () => void;
 }
 
-const QUICK_PAGES: Array<{ label: string; subtitle: string; page: PageRoute }> = [
-  { label: 'Shop Dairy Packs', subtitle: 'Relish Yoghurts, 90-Day Milk & Wholesale', page: 'shop' },
-  { label: 'Farmer Services', subtitle: 'LIMDA Feeds, AI & Vet Extension', page: 'farmer-services' },
-  { label: 'Certifications', subtitle: 'KEBS & Kenya Dairy Board Standards', page: 'certifications' },
-  { label: 'Photo Gallery', subtitle: 'CSR, Processing Plant & Farms', page: 'gallery' },
-  { label: 'Media Centre', subtitle: 'Cooperative News & Awards', page: 'media' },
-];
-
 export function Header({
   activePage,
   cartCount,
@@ -58,6 +52,22 @@ export function Header({
   onOpenCart,
   onOpenProfile,
 }: HeaderProps) {
+  const { siteContent } = useSiteContent();
+  const resolvedSections = useMemo(() => getResolvedPageSections(siteContent), [siteContent]);
+  const farmerServicesLabel = resolvedSections.farmerServices.heading || 'Farmer Services';
+  const galleryLabel = resolvedSections.gallery.heading || 'Gallery';
+  const mediaLabel = resolvedSections.media.heading || 'Media Centre';
+
+  const quickPages = useMemo<Array<{ label: string; subtitle: string; page: PageRoute }>>(
+    () => [
+      { label: 'Shop Dairy Packs', subtitle: 'Relish Yoghurts, 90-Day Milk & Wholesale', page: 'shop' },
+      { label: farmerServicesLabel, subtitle: 'LIMDA Feeds, AI & Vet Extension', page: 'farmer-services' },
+      { label: `Photo ${galleryLabel}`, subtitle: 'CSR, Processing Plant & Farms', page: 'gallery' },
+      { label: mediaLabel, subtitle: 'Cooperative News & Awards', page: 'media' },
+    ],
+    [farmerServicesLabel, galleryLabel, mediaLabel]
+  );
+
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
   const [cartPulseKey, setCartPulseKey] = useState(0);
@@ -92,12 +102,12 @@ export function Header({
   const matchingPages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return QUICK_PAGES.filter(
+    return quickPages.filter(
       (p) =>
         p.label.toLowerCase().includes(q) ||
         p.subtitle.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, quickPages]);
 
   useEffect(() => {
     if (cartCount > prevCartCountRef.current) {
@@ -373,18 +383,7 @@ export function Header({
               }}
               className={navPillClass(activePage === 'farmer-services')}
             >
-              Farmer Services
-            </a>
-
-            <a
-              href="#certifications"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('certifications');
-              }}
-              className={navPillClass(activePage === 'certifications')}
-            >
-              Certifications
+              {farmerServicesLabel}
             </a>
 
             {/* Interactive Shop Quick-Browse Mega-Dropdown */}
@@ -569,7 +568,7 @@ export function Header({
               }}
               className={navPillClass(activePage === 'gallery')}
             >
-              Gallery
+              {galleryLabel}
             </a>
 
             <a
@@ -580,7 +579,7 @@ export function Header({
               }}
               className={navPillClass(activePage === 'media')}
             >
-              Media Centre
+              {mediaLabel}
             </a>
 
             <a
@@ -727,7 +726,7 @@ export function Header({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search Relish yoghurt, 500ml, Long Life Milk, Farmer Services..."
+                placeholder={`Search Relish yoghurt, 500ml, Long Life Milk, ${farmerServicesLabel}...`}
                 aria-label="Search Limuru Dairy catalogue and pages"
                 className="w-full rounded-xl pl-10 pr-10 py-2.5 text-sm bg-[#eef8fe]/70 border border-[#c3e8fb] text-[#0d2433] focus:outline-none focus:ring-2 focus:ring-[#27a8ec]"
               />

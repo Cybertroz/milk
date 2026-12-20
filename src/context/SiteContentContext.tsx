@@ -35,7 +35,7 @@ interface SiteContentContextValue {
   saveSiteContent: (
     next: SiteEditableContent,
     auth?: SiteContentAuth
-  ) => Promise<{ ok: boolean; content?: SiteEditableContent; error?: string }>;
+  ) => Promise<{ ok: boolean; content?: SiteEditableContent; writtenToCode?: boolean; error?: string }>;
   uploadSiteImage: (
     dataUrl: string,
     label: string,
@@ -48,7 +48,7 @@ interface SiteContentContextValue {
   }>;
   resetSiteContent: (
     auth?: SiteContentAuth
-  ) => Promise<{ ok: boolean; content?: SiteEditableContent; error?: string }>;
+  ) => Promise<{ ok: boolean; content?: SiteEditableContent; writtenToCode?: boolean; error?: string }>;
 }
 
 const DEFAULT_VALUE: SiteContentContextValue = {
@@ -112,6 +112,7 @@ export function SiteContentProvider({ children }: { children: React.ReactNode })
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           content?: SiteEditableContent;
+          writtenToCode?: boolean;
           error?: string;
         };
         if (!res.ok || !data.content) {
@@ -121,7 +122,11 @@ export function SiteContentProvider({ children }: { children: React.ReactNode })
           };
         }
         setSiteContent(data.content);
-        return { ok: true, content: data.content };
+        return {
+          ok: true,
+          content: data.content,
+          writtenToCode: Boolean(data.writtenToCode),
+        };
       } catch {
         return { ok: false, error: 'Network error while saving content.' };
       }
@@ -179,6 +184,7 @@ export function SiteContentProvider({ children }: { children: React.ReactNode })
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         content?: SiteEditableContent;
+        writtenToCode?: boolean;
         error?: string;
       };
       if (!res.ok || !data.content) {
@@ -188,7 +194,11 @@ export function SiteContentProvider({ children }: { children: React.ReactNode })
         };
       }
       setSiteContent(data.content);
-      return { ok: true, content: data.content };
+      return {
+        ok: true,
+        content: data.content,
+        writtenToCode: Boolean(data.writtenToCode),
+      };
     } catch {
       return { ok: false, error: 'Network error while resetting content.' };
     }

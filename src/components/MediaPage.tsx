@@ -1,28 +1,36 @@
 import React from 'react';
 import { Mail } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
+import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ResilientImage } from './BrandMark';
 import { CustomModulesSection } from './CustomModulesSection';
+import type { PageRoute } from '../types/dairy';
 
-export function MediaPage() {
+interface MediaPageProps {
+  onNavigate?: (page: PageRoute) => void;
+}
+
+export function MediaPage({ onNavigate }: MediaPageProps) {
   const { siteContent } = useSiteContent();
+  const mediaContent = getResolvedPageSections(siteContent).media;
   const visibleArticles = siteContent.mediaArticles.filter((a) => a.visible !== false);
 
   return (
     <div className="animate-page-in bg-white">
-      <section className="bg-[#eef8fe] py-10 sm:py-14">
-        <div className="site-container">
-          <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
-            Media Centre
-          </h1>
-          <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-            Cooperative announcements, farmer payout milestones, and community
-            highlights from Limuru Dairy Farmers’ Co-operative Society.
-          </p>
-        </div>
-      </section>
+      {isBuiltInModuleVisible(siteContent, 'media-intro') && (
+        <section className="bg-[#eef8fe] py-10 sm:py-14">
+          <div className="site-container">
+            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
+              {mediaContent.heading}
+            </h1>
+            <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
+              {mediaContent.description}
+            </p>
+          </div>
+        </section>
+      )}
 
-      <CustomModulesSection page="media" placement="top" />
+      <CustomModulesSection page="media" placement="top" onNavigate={onNavigate} />
 
       <section className="py-10 sm:py-14 lg:py-16">
         <div className="site-container space-y-8 sm:space-y-12">
@@ -66,26 +74,28 @@ export function MediaPage() {
           ))}
 
           {/* Media Enquiries Block */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#0d2433] to-[#0a4d7a] text-white p-6 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.35)]">
-            <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-white">
-                Media Enquiries
-              </h2>
-              <p className="text-sm text-white/80 mt-1.5 max-w-xl">
-                For press releases, cooperative leadership interviews, and official
-                brand assets, contact our communications desk at Maziwa House.
-              </p>
+          {isBuiltInModuleVisible(siteContent, 'media-enquiries') && (
+            <div className="rounded-2xl bg-gradient-to-r from-[#0d2433] to-[#0a4d7a] text-white p-6 sm:p-8 lg:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6 shadow-[0_24px_60px_-24px_rgba(13,36,51,0.35)]">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold text-white">
+                  {mediaContent.enquiriesHeading}
+                </h2>
+                <p className="text-sm text-white/80 mt-1.5 max-w-xl">
+                  {mediaContent.enquiriesDescription}
+                </p>
+              </div>
+              <a
+                href="mailto:info@limurudairy.co.ke?subject=Media%20Enquiry%20-%20Limuru%20Dairy"
+                className="btn-shine inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#8fd5f7] hover:bg-white text-[#0d2433] text-[11px] sm:text-xs font-bold uppercase tracking-wider px-5 sm:px-6 py-3.5 sm:py-4 transition-colors shrink-0 break-all"
+              >
+                <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>info@limurudairy.co.ke</span>
+              </a>
             </div>
-            <a
-              href="mailto:info@limurudairy.co.ke?subject=Media%20Enquiry%20-%20Limuru%20Dairy"
-              className="btn-shine inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#8fd5f7] hover:bg-white text-[#0d2433] text-[11px] sm:text-xs font-bold uppercase tracking-wider px-5 sm:px-6 py-3.5 sm:py-4 transition-colors shrink-0 break-all"
-            >
-              <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>info@limurudairy.co.ke</span>
-            </a>
-          </div>
+          )}
         </div>
       </section>
+      <CustomModulesSection page="media" placement="bottom" onNavigate={onNavigate} />
     </div>
   );
 }

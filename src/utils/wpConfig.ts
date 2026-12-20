@@ -21,11 +21,9 @@ const VALID_PAGES = new Set<PageRoute>([
   'home',
   'about',
   'farmer-services',
-  'certifications',
   'shop',
   'gallery',
   'media',
-  'admin',
 ]);
 
 export function parseWpInitialPage(raw: unknown): PageRoute | null {

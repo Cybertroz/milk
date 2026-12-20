@@ -431,12 +431,13 @@ export function verifySignedAdminSessionToken(
     if (
       parsed.role !== 'dispatch_admin' ||
       typeof parsed.actor !== 'string' ||
+      !parsed.actor.trim() ||
       typeof parsed.exp !== 'number' ||
       now > parsed.exp
     ) {
       return null;
     }
-    return { actor: parsed.actor, exp: parsed.exp };
+    return { actor: parsed.actor.trim(), exp: parsed.exp };
   } catch {
     return null;
   }

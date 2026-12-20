@@ -1,0 +1,548 @@
+{
+  "version": 7,
+  "updatedAt": "2026-12-20T03:44:56.820Z",
+  "home": {
+    "farmersLabel": "Farmer Owners",
+    "farmersTarget": 11850,
+    "shelfLifeLabel": "Fresh Shelf Life",
+    "shelfLifeValue": "90 Days Pure",
+    "trustItems": [
+      {
+        "title": "Free delivery ≥ KES 1,500",
+        "body": "Bundles and crates ship free across Limuru, Kiambu & Nairobi."
+      },
+      {
+        "title": "KEBS & Dairy Board Certified",
+        "body": "90-day long life milk needs no preservatives; yoghurts travel chilled below 4°C."
+      },
+      {
+        "title": "M-Pesa Pay to Till & Cash",
+        "body": "Automated Buy Goods Till prompt, WhatsApp basket, or pay on delivery."
+      },
+      {
+        "title": "Call 020-2010611",
+        "body": "Or WhatsApp 0713-833814 for household or school orders."
+      }
+    ],
+    "shopEyebrow": "Shop Direct from Maziwa House",
+    "shopHeading": "Fresh Cultured Yoghurt & 90-Day Highland Milk",
+    "shopDescription": "Sealed in sterile packs for 90-day pantry milk with no preservatives, or kept chilled below 4°C for live-culture Relish yoghurts. Choose a pack size below or pick a flavour to order.",
+    "newsletterHeading": "Join our journey",
+    "newsletterDescription": "Receive seasonal Relish flavour launches, cooperative farmer updates, and Kiambu & Nairobi stockist news."
+  },
+  "about": {
+    "intro": "Limuru Dairy Farmers’ Co-operative Society is wholly owned by smallholder farmer members across the lush Limuru and Kiambu highlands—uniting 11,850 dedicated households to deliver pure Kenyan dairy while maximizing returns back to the farm.",
+    "managerEyebrow": "Message from the General Manager",
+    "managerName": "Veronica Gichane",
+    "managerHeading": "LIMURU DAIRY FARMERS COOP SOCIETY VISION BEARER",
+    "managerQuote": "“Our cooperative belongs to 11,850 smallholder dairy families across Limuru and Kiambu. Over 82% of net dairy revenue goes straight back to farmers through punctual twice-monthly payouts.”",
+    "managerParagraphs": [
+      "Since our founding in 1962, Limuru Dairy Farmers’ Co-operative Society has remained firmly anchored in the dedication of Kiambu County smallholder households.",
+      "Across 38 village chilled collection centres, transparent milk weighing, LIMDA feed credit check-offs, and our modern processing floor at Maziwa House ensure every bottle of Relish Yoghurt and every carton of 90-day Limuru Fresh milk uplifts local farms while reaching homes chilled and pure."
+    ],
+    "managerRole": "Veronica Gichane · General Manager, Limuru Dairy Farmers Co-op",
+    "managerImage": "/assets/aistudio/IMG_8883_4b8bedb4.webp",
+    "managerImageAlt": "Veronica Gichane, General Manager of Limuru Dairy Farmers Co-operative Society",
+    "managerCaption": "Maziwa House Headquarters · Limuru Town",
+    "whoWeAreHeading": "Who we are",
+    "whoWeAreParagraphs": [
+      "Registered as a farmer-owned dairy cooperative in 1962, Limuru Dairy serves as the vital link between Kiambu County’s smallholder dairy farmers and families across Kenya.",
+      "With 11,850 active member farmers, our society collects, chills, tests, pasteurizes, and packages fresh milk and cultured Relish yoghurt daily—ensuring transparent farm-gate payouts, veterinary stewardship, and affordable quality nutrition."
+    ],
+    "whoWeAreImage1": "/assets/aistudio/Maziwa_hse_555665bd.webp",
+    "whoWeAreImage1Caption": "Maziwa House · Cooperative HQ, Limuru Town",
+    "whoWeAreImage2": "/assets/aistudio/DSC_0127_fbb33261.webp",
+    "whoWeAreImage2Caption": "Processing Plant Reception · Limuru Dairy Farmers Coop Operations",
+    "visionStatement": "“To be the home of excellence in dairy value chain.”",
+    "missionStatement": "“To maximize members’ returns through sustainable milk production, value addition and marketing of quality dairy products, animal feeds and vet services in collaboration with all stakeholders.”"
+  },
+  "footer": {
+    "summary": "Limuru Dairy Farmers’ Co-operative Society Ltd. Wholly owned by 11,850 smallholder dairy farmers in Kiambu County since 1962.",
+    "addressLine1": "Maziwa House, 4th Floor",
+    "addressLine2": "P.O. Box 8-00217, Limuru",
+    "addressLine3": "Kiambu County, Kenya",
+    "phoneLabel": "020-2010611",
+    "cellLabel": "0713-833814",
+    "emailPrimary": "limurudairy@gmail.com",
+    "emailSecondary": "info@limurudairy.co.ke",
+    "websiteLabel": "www.limurudairy.co.ke"
+  },
+  "sections": {
+    "farmerServices": {
+      "eyebrow": "Limuru Dairy Cooperative · Beyond Milk",
+      "heading": "Extension Services",
+      "intro": "Every morning harvest is backed by village milk collection centres, cooperative-milled LIMDA dairy rations, field veterinary care, and modern pasteurization—built to uplift returns across 11,850 member households.",
+      "pillarsHeading": "Four Pillars of Member Support",
+      "pillarsDescription": "Integrated farm-to-plant services delivered through transparent cooperative check-off accounts and trained field personnel.",
+      "pillars": [
+        {
+          "eyebrow": "Collection Centre Level",
+          "title": "Farmers’ Collection Centres",
+          "description": "Community collection centres across Limuru and Kiambu where trained clerks weigh, strain, and grade every farmer’s morning milk cleanly and transparently."
+        },
+        {
+          "eyebrow": "Nutrition",
+          "title": "LIMDA Feeds",
+          "description": "High-yield dairy meal, calf pellets, and mineral supplements formulated in-house and supplied on affordable check-off terms to members."
+        },
+        {
+          "eyebrow": "Field Advisory & Herd Health",
+          "title": "Extension & Veterinary Services",
+          "description": "On-farm training in clean milking hygiene and fodder conservation, paired with cooperative veterinary care, AI breeding, vaccinations, and mastitis control."
+        },
+        {
+          "eyebrow": "Milk Processing",
+          "title": "Milk Processing & Pasteurization",
+          "description": "Inside our hygienic stainless-steel processing plant in Limuru, raw milk is clarified, homogenized, and gently pasteurized under strict KEBS and Kenya Dairy Board quality controls."
+        }
+      ],
+      "dispatchEyebrow": "Cooperative Field Dispatch",
+      "dispatchHeading": "Book Vet Visit, AI Breeding or LIMDA Feeds Delivery",
+      "dispatchDescription": "Submit your route and member details below to schedule on-farm veterinary assistance, AI insemination, or check-off dairy meal delivery along your collection route."
+    },
+    "shop": {
+      "heading": "Shop Dairy Products",
+      "description": "Order directly from Limuru Dairy Farmers’ Co-operative Society. Free delivery on orders over KES 1,500 across Limuru, Kiambu & Nairobi."
+    },
+    "gallery": {
+      "heading": "Gallery",
+      "description": "Documentary scenes from our Limuru highland farms, village farmers’ collection centres, stainless-steel pasteurization lines, leadership engagements, and Ushirika community milestones."
+    },
+    "media": {
+      "heading": "Media Centre",
+      "description": "Cooperative announcements, farmer payout milestones, and community highlights from Limuru Dairy Farmers’ Co-operative Society.",
+      "enquiriesHeading": "Media Enquiries",
+      "enquiriesDescription": "For press releases, cooperative leadership interviews, and official brand assets, contact our communications desk at Maziwa House."
+    }
+  },
+  "galleryItems": [
+    {
+      "id": "gal-ushirika-group",
+      "title": "World Bank NARIGP Partnership & 134 million support",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_9045_2e1e054e.webp",
+      "caption": "World Bank NARIGP 134 million support for Limuru Dairy processing and chilling infrastructure.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-product-tasting",
+      "title": "Deputy President Kithure Kindiki Tasting Limuru Fresh Milk",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_8104_c231dfd9.webp",
+      "caption": "Deputy President Kithure Kindiki congratulating cooperative leadership and celebrating Kenyan dairy.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-tree-watering",
+      "title": "Kiambu Governor MoU and Tree Planting",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/_DSC1625_b3b69202.webp",
+      "caption": "Kiambu Governor signing MoU and participating in tree planting.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-signing",
+      "title": "World Bank Director Inspection Visit",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/_DSC1663_662fa75b.webp",
+      "caption": "World Bank Director visiting Maziwa House processing plant.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-1",
+      "title": "Community Artisans & Craft Empowerment",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0428__2__e7f6b55c.webp",
+      "caption": "Limuru Dairy CSR team supporting local community artisans and women craft groups.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-2",
+      "title": "Local Beadwork Women’s Enterprise Support",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0433__2__64b262cd.webp",
+      "caption": "Showcasing handmade community beadwork backed through cooperative CSR outreach.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-3",
+      "title": "Relish Yoghurt Community Sharing Drive",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0496_bd6e1da1.webp",
+      "caption": "Cooperative volunteers sharing chilled Relish yoghurt cups with community families.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-4",
+      "title": "Cooperative Nutrition & Outreach Briefing",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0505_1e6fb00e.webp",
+      "caption": "Community leaders welcoming the Limuru Dairy CSR team with food and dairy provisions.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-5",
+      "title": "School & Youth Dairy Nutrition CSR",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0455_c747daf8.webp",
+      "caption": "Distributing Relish cultured yoghurt and household supplies at local youth outreach.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-6",
+      "title": "Children Enjoying Relish Strawberry Yoghurt",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0472_590e4c9e.webp",
+      "caption": "Young community member enjoying nutritious Relish strawberry yoghurt during CSR visit.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-7",
+      "title": "Host Household CSR Fellowship Visit",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0408__2__4b74aca0.webp",
+      "caption": "Cooperative staff and elders meeting community host families during CSR outreach.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-8",
+      "title": "Community Household Support & Meal Sharing",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0419_7e68ca6e.webp",
+      "caption": "Sharing fellowship and nutritious dairy refreshments with community households.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-9",
+      "title": "Village Elders & Families CSR Gathering",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0409_d1493bb1.webp",
+      "caption": "Engaging local household elders and youth during Limuru Dairy social responsibility day.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-10",
+      "title": "Community Provisions & LIMDA Support Handover",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0509__2__49c79c68.webp",
+      "caption": "Handing over yoghurt cartons and household provisions with community representatives.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-11",
+      "title": "Limuru Neighbourhood Community Outreach",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0389_4e8dfba6.webp",
+      "caption": "Full community gathering hosted by Limuru Dairy Farmers Co-operative CSR ambassadors.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-csr-12",
+      "title": "Inclusive Community Celebration & Support",
+      "category": "CSR Activities",
+      "image": "/assets/aistudio/IMG_0398_1317e502.webp",
+      "caption": "Celebrating inclusive community partnership and support across Kiambu neighbourhoods.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-17",
+      "title": "Limuru Dairy Farmers Coop Operations — Quality Tasting",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_8003_9838f803.webp",
+      "caption": "Plant food-safety specialists in sanitary dustcoats evaluating Relish cultured yoghurt batches.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-18",
+      "title": "Limuru Dairy Farmers Coop Operations — Hygiene Protocol",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/_DSC1634_a8af3e20.webp",
+      "caption": "Team donning sanitary white dustcoats and hairnets prior to entering the processing floor.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-19",
+      "title": "Limuru Dairy Farmers Coop Operations — Plant Walkthrough",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_6293_7a029c5c.webp",
+      "caption": "Technical quality inspectors touring Maziwa processing grounds in full sanitary attire.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-20",
+      "title": "Limuru Dairy Farmers Coop Operations — Yard Briefing",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_6303_489ddcb8.webp",
+      "caption": "Operations and production supervisors reviewing daily intake logistics at the plant.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-21",
+      "title": "Limuru Dairy Farmers Coop Operations — Sanitary Pipework",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_6314_059ee2dd.webp",
+      "caption": "Engineers and quality leads inspecting closed-loop dairy piping inside the pasteurization hall.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-22",
+      "title": "Limuru Dairy Farmers Coop Operations — Valve Inspection",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_6325_5237ff89.webp",
+      "caption": "Detailed clean-in-place stainless valve inspection by processing technicians.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-23",
+      "title": "Limuru Dairy Farmers Coop Operations — Chilled Fleet",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_6295_27a85e44.webp",
+      "caption": "Plant dispatch and inspection staff alongside the Limuru Dairy refrigerated delivery truck.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-24",
+      "title": "Limuru Dairy Farmers Coop Operations — Milk Intake Team",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_7832_f32eaf76.webp",
+      "caption": "Quality assurance and logistics staff reviewing chilled milk tanker arrivals.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-25",
+      "title": "Limuru Dairy Farmers Coop Operations — Product Assurance",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_5958_7709b32c.webp",
+      "caption": "Quality leaders reviewing packaged Limuru Fresh milk cartons outside the processing hall.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-26",
+      "title": "Limuru Dairy Farmers Coop Operations — Chilling Tankers",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/edit_21_017b5c23.webp",
+      "caption": "Plant engineers inspecting stainless milk bulk tankers at the reception bay.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-27",
+      "title": "Limuru Dairy Farmers Coop Operations — Stainless Line Tour",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_8980_58a394cd.webp",
+      "caption": "Board leaders and quality assurance officers inside the stainless-steel processing line.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-28",
+      "title": "Limuru Dairy Farmers Coop Operations — Processing Silos",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/IMG_5759_37aab0de.webp",
+      "caption": "Overhead view of stainless-steel pasteurization silos and automated piping inside Maziwa House.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-29",
+      "title": "Limuru Fresh 90-Day Long Life Cartons Ready for Dispatch",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/milk_cartons_f9659651.webp",
+      "caption": "Sealed cartons of Limuru Fresh 90-Day Long Life Whole Milk staged for corridor dispatch.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-30",
+      "title": "Processing Plant Reception & Landscaped Grounds",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/DSC_0127_fbb33261.webp",
+      "caption": "Main processing reception entrance and landscaped compound in Limuru.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-31",
+      "title": "Maziwa House Cooperative Headquarters",
+      "category": "Processing Plant",
+      "image": "/assets/aistudio/Maziwa_hse_555665bd.webp",
+      "caption": "Multi-storey Maziwa House headquarters housing cooperative administration in Limuru Town.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-32",
+      "title": "Limuru Dairy Farmers Coop Operations — Digital Weighing",
+      "category": "Farms & Collection",
+      "image": "/assets/aistudio/IMG_7815__2__66751618.webp",
+      "caption": "Digital scale milk weighing and can inspection at the collection centre.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-33",
+      "title": "Limuru Veterinary & Animal Health Care",
+      "category": "Farms & Collection",
+      "image": "/assets/aistudio/Scrolling_Vet_-_Copy_0deeb412.webp",
+      "caption": "Cooperative veterinary officers examining dairy cattle on a member smallholder farm.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-34",
+      "title": "Limuru Dairy Farmers Coop Operations — Cooling Centre",
+      "category": "Farms & Collection",
+      "image": "/assets/aistudio/IMG_4751_6b954f0d.webp",
+      "caption": "Attendant weighing morning milk beside the Faspol stainless cooling tank at a village centre.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-35",
+      "title": "Limuru Dairy Farmers Coop Operations — Farm Extension",
+      "category": "Farms & Collection",
+      "image": "/assets/aistudio/IMG_7707__2__26f52958.webp",
+      "caption": "Cooperative dairy extension officer conducting herd health check at a member homestead.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-36",
+      "title": "Limuru Dairy Farmers Coop Operations — Village Weighing",
+      "category": "Farms & Collection",
+      "image": "/assets/aistudio/_MG_9703_8fc03d2e.webp",
+      "caption": "Morning raw milk intake and density check at a cooperative village collection centre.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-37",
+      "title": "Annual General & Ushirika Leadership Address",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_8113_8a54a225.webp",
+      "caption": "Cooperative directors and national leaders addressing Limuru Dairy member farmers.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-38",
+      "title": "Cooperative Members Stage Welcome",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_8106_dd212b3b.webp",
+      "caption": "Board members and community leaders welcoming guests during Ushirika celebrations.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-39",
+      "title": "Cooperative Environmental Tree Planting",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/_DSC1622_2d268ac1.webp",
+      "caption": "County leaders and cooperative representatives planting indigenous trees for sustainability.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-40",
+      "title": "Maziwa House Leadership & Staff Briefing",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_7773_2424efcb.webp",
+      "caption": "Cooperative management and field extension team outside Maziwa House.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-41",
+      "title": "Cooperative Member Relations Briefing",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_7781__2__1f70f768.webp",
+      "caption": "Leadership engaging field partners and farmer representatives at the society offices.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-42",
+      "title": "World Bank NARIGP Delegation Signing",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_8924_f52553d9.webp",
+      "caption": "Development partners signing the official visitors ledger during the NARIGP review.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-43",
+      "title": "Cooperative & County Partner Handshake",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_8904_086f8e12.webp",
+      "caption": "Board chairperson welcoming development partners to Limuru Dairy.",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "gal-img-44",
+      "title": "NARIGP Partnership Garden Welcome",
+      "category": "Cooperative Events",
+      "image": "/assets/aistudio/IMG_8909_b50584ef.webp",
+      "caption": "Cooperative leadership greeting international dairy development guests.",
+      "visible": true,
+      "isCustom": false
+    }
+  ],
+  "mediaArticles": [
+    {
+      "id": "media-1",
+      "date": "November 18, 2024",
+      "category": "Cooperative News",
+      "title": "Limuru Dairy Commissions 134M ESL Processing Line",
+      "summary": "New sealed long-life milk packaging installation boosts daily smallholder milk intake across Kiambu County.",
+      "body": [
+        "Limuru Dairy Farmers’ Co-operative Society has officially commissioned its modern long-life milk processing line, backed by the World Bank NARIGP initiative.",
+        "The investment increases pasteurization capacity, keeps sealed milk fresh for 90 days in the pantry without added preservatives, and secures higher percentage payouts directly for our 11,850 member households."
+      ],
+      "image": "/assets/aistudio/IMG_5759_37aab0de.webp",
+      "visible": true,
+      "isCustom": false
+    },
+    {
+      "id": "media-2",
+      "date": "October 4, 2024",
+      "category": "Awards & Recognition",
+      "title": "Honoured by Deputy President Kithure Kindiki",
+      "summary": "Limuru Dairy recognized for achieving the highest percentage rate member payment return in Kiambu County.",
+      "body": [
+        "During cooperative celebrations, Limuru Dairy Farmers’ Co-operative Society received top honours for transparent cooperative governance and member return rates.",
+        "General Manager Veronica Gichane and board representatives accepted the award, thanking our 11,850 dedicated smallholder farmers for their unwavering commitment to quality dairy."
+      ],
+      "image": "/assets/aistudio/IMG_8104_c231dfd9.webp",
+      "visible": true,
+      "isCustom": false
+    }
+  ],
+  "customModules": [],
+  "uploadedImages": []
+}

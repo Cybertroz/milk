@@ -26,6 +26,7 @@ import { HeroShowcase } from './HeroShowcase';
 import { CustomModulesSection } from './CustomModulesSection';
 import { SectionPageBreak } from './SectionPageBreak';
 import { useSiteContent } from '../context/SiteContentContext';
+import { isBuiltInModuleVisible } from '../utils/siteContent';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 
 function SignatureTiltProductCard({
@@ -438,11 +439,8 @@ export function HomePage({
                 </div>
               </div>
 
-              <div
-                onClick={() => onNavigate?.('certifications')}
-                className="group flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/10 transition-colors cursor-pointer text-center sm:text-left border-t sm:border-t-0 sm:border-l border-white/15 sm:pl-4"
-              >
-                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#27a8ec] to-[#0a74b5] text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+              <div className="flex items-center gap-3.5 p-2 rounded-xl text-center sm:text-left border-t sm:border-t-0 sm:border-l border-white/15 sm:pl-4">
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#27a8ec] to-[#0a74b5] text-white flex items-center justify-center shrink-0 shadow-md">
                   <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
@@ -452,8 +450,8 @@ export function HomePage({
                   <div className="text-xl sm:text-2xl font-black tabular-nums tracking-tight text-white mt-0.5">
                     {siteContent.home.shelfLifeValue}
                   </div>
-                  <div className="text-[10px] text-[#8fd5f7] mt-0.5 group-hover:underline">
-                    KEBS &amp; Dairy Board Certified →
+                  <div className="text-[10px] text-[#8fd5f7] mt-0.5">
+                    KEBS &amp; Dairy Board Certified
                   </div>
                 </div>
               </div>
@@ -553,6 +551,7 @@ export function HomePage({
         </section>
 
         {/* 3. SHOP SECTION: FIVE SIGNATURES */}
+        {isBuiltInModuleVisible(siteContent, 'home-shop-showcase') && (
         <section
           id="home-shop-section"
           data-testid="home-signature-collection"
@@ -608,82 +607,86 @@ export function HomePage({
 
           </div>
         </section>
+        )}
       </div>
 
       <CustomModulesSection page="home" placement="bottom" onNavigate={onNavigate} />
 
-      <SectionPageBreak
-        variant="cream-arch"
-        fromBg="#ffffff"
-        toBg="#0d2433"
-        ribbonColor="rgba(39, 168, 236, 0.25)"
-      />
+      {isBuiltInModuleVisible(siteContent, 'home-newsletter') && (
+        <>
+          <SectionPageBreak
+            variant="cream-arch"
+            fromBg="#ffffff"
+            toBg="#0d2433"
+            ribbonColor="rgba(39, 168, 236, 0.25)"
+          />
 
-      {/* 9. NEWSLETTER SIGN-UP BAND */}
-      <section className="cv-section bg-gradient-to-b from-[#0d2433] via-[#0b3e63] to-[#0a74b5] text-white py-12 sm:py-16">
-        <div className="site-container">
-          <div className="layout-split-6-6 gap-6 sm:gap-8 items-center">
-            <div>
-              <h2 className="fluid-h2 font-bold tracking-tight text-white">
-                {siteContent.home.newsletterHeading}
-              </h2>
-              <p className="text-base text-white/90 mt-2 leading-relaxed">
-                {siteContent.home.newsletterDescription}
-              </p>
+          {/* 9. NEWSLETTER SIGN-UP BAND */}
+          <section
+            data-testid="home-newsletter-section"
+            className="cv-section bg-gradient-to-b from-[#0d2433] via-[#0b3e63] to-[#0a74b5] text-white py-12 sm:py-16"
+          >
+            <div className="site-container">
+              <div className="layout-split-6-6 gap-6 sm:gap-8 items-center">
+                <div>
+                  <h2 className="fluid-h2 font-bold tracking-tight text-white">
+                    {siteContent.home.newsletterHeading}
+                  </h2>
+                  <p className="text-base text-white/90 mt-2 leading-relaxed">
+                    {siteContent.home.newsletterDescription}
+                  </p>
+                </div>
+
+                <div>
+                  <form
+                    onSubmit={handleNewsletterSubmit}
+                    noValidate
+                    className="flex flex-col sm:flex-row gap-2.5"
+                  >
+                    <label htmlFor="journey-email" className="sr-only">
+                      Email address
+                    </label>
+                    <input
+                      id="journey-email"
+                      type="email"
+                      maxLength={160}
+                      autoComplete="email"
+                      value={newsletterEmail}
+                      onChange={(e) => setNewsletterEmail(e.target.value)}
+                      placeholder="Enter your email address"
+                      className="flex-1 rounded-xl bg-white px-4 py-3.5 text-base text-[#0d2433] placeholder:text-[#1b394d]/65 focus:outline-none focus:ring-2 focus:ring-[#8fd5f7]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={newsletterSubmitting}
+                      className="btn-shine rounded-xl bg-[#8fd5f7] hover:bg-white disabled:opacity-60 text-[#0d2433] text-xs font-bold uppercase tracking-[0.16em] px-7 py-4 transition-colors cursor-pointer shrink-0 min-h-[48px]"
+                    >
+                      {newsletterSubmitting ? 'Saving...' : 'Subscribe'}
+                    </button>
+                  </form>
+                  {newsletterError && (
+                    <p className="text-sm font-semibold text-[#fecaca] mt-2" role="alert">
+                      {newsletterError}
+                    </p>
+                  )}
+                  {newsletterSuccess && (
+                    <p
+                      data-testid="newsletter-success"
+                      className="text-sm font-semibold text-[#8fd5f7] mt-2"
+                      role="status"
+                    >
+                      {newsletterSuccess}
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
+          </section>
+        </>
+      )}
 
-            <div>
-              <form
-                onSubmit={handleNewsletterSubmit}
-                noValidate
-                className="flex flex-col sm:flex-row gap-2.5"
-              >
-                <label htmlFor="journey-email" className="sr-only">
-                  Email address
-                </label>
-                <input
-                  id="journey-email"
-                  type="email"
-                  maxLength={160}
-                  autoComplete="email"
-                  value={newsletterEmail}
-                  onChange={(e) => setNewsletterEmail(e.target.value)}
-                  placeholder="Enter your email address"
-                  className="flex-1 rounded-xl bg-white px-4 py-3.5 text-base text-[#0d2433] placeholder:text-[#1b394d]/65 focus:outline-none focus:ring-2 focus:ring-[#8fd5f7]"
-                />
-                <button
-                  type="submit"
-                  disabled={newsletterSubmitting}
-                  className="btn-shine rounded-xl bg-[#8fd5f7] hover:bg-white disabled:opacity-60 text-[#0d2433] text-xs font-bold uppercase tracking-[0.16em] px-7 py-4 transition-colors cursor-pointer shrink-0 min-h-[48px]"
-                >
-                  {newsletterSubmitting ? 'Saving...' : 'Subscribe'}
-                </button>
-              </form>
-              {newsletterError && (
-                <p className="text-sm font-semibold text-[#fecaca] mt-2" role="alert">
-                  {newsletterError}
-                </p>
-              )}
-              {newsletterSuccess && (
-                <p
-                  data-testid="newsletter-success"
-                  className="text-sm font-semibold text-[#8fd5f7] mt-2"
-                  role="status"
-                >
-                  {newsletterSuccess}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Visual Certification Seals & Cooperative Brands Bar */}
-      <CooperativeTrustMarksStrip
-        onSelectCertifications={
-          onNavigate ? () => onNavigate('certifications') : undefined
-        }
-      />
+      {/* Visual Cooperative Brands & Standards Bar */}
+      <CooperativeTrustMarksStrip />
     </div>
   );
 }

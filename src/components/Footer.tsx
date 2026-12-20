@@ -2,6 +2,7 @@ import React from 'react';
 import { Globe, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 import type { ContactTopic, PageRoute } from '../types/dairy';
 import { useSiteContent } from '../context/SiteContentContext';
+import { getResolvedPageSections } from '../utils/siteContent';
 import { LimuruDairyLogo } from './BrandMark';
 import type { LegalPolicyTab } from './LegalPolicyModal';
 
@@ -14,6 +15,7 @@ interface FooterProps {
 export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) {
   const { siteContent } = useSiteContent();
   const f = siteContent.footer;
+  const resolvedSections = getResolvedPageSections(siteContent);
 
   return (
     <footer
@@ -110,19 +112,7 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
                   }}
                   className="hover:text-[#0a74b5] transition-colors"
                 >
-                  Farmer Services
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/certifications"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate('certifications');
-                  }}
-                  className="hover:text-[#0a74b5] transition-colors"
-                >
-                  Certifications
+                  {resolvedSections.farmerServices.heading}
                 </a>
               </li>
               <li>
@@ -146,7 +136,7 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
                   }}
                   className="hover:text-[#0a74b5] transition-colors"
                 >
-                  Gallery
+                  {resolvedSections.gallery.heading}
                 </a>
               </li>
               <li>
@@ -158,19 +148,7 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
                   }}
                   className="hover:text-[#0a74b5] transition-colors"
                 >
-                  Media Centre
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/admin"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate('admin');
-                  }}
-                  className="hover:text-[#0a74b5] transition-colors font-bold text-[#0a74b5]"
-                >
-                  Site cPanel &amp; Dispatch Admin
+                  {resolvedSections.media.heading}
                 </a>
               </li>
             </ul>

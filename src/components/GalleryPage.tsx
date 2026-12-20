@@ -2,13 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
+import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
 import { CustomModulesSection } from './CustomModulesSection';
+import type { PageRoute } from '../types/dairy';
 
 const GALLERY_BATCH_SIZE = 12;
 
-export function GalleryPage() {
+interface GalleryPageProps {
+  onNavigate?: (page: PageRoute) => void;
+}
+
+export function GalleryPage({ onNavigate }: GalleryPageProps) {
   const { siteContent } = useSiteContent();
+  const galleryContent = getResolvedPageSections(siteContent).gallery;
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [visibleLimit, setVisibleLimit] = useState<number>(GALLERY_BATCH_SIZE);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -79,18 +86,18 @@ export function GalleryPage() {
 
   return (
     <div className="animate-page-in bg-white">
-      <section className="bg-[#eef8fe] py-10 sm:py-14">
-        <div className="site-container">
-          <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
-            Gallery
-          </h1>
-          <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-            Documentary scenes from our Limuru highland farms, village farmers’
-            collection centres, stainless-steel pasteurization lines, leadership
-            engagements, and Ushirika community milestones.
-          </p>
-        </div>
-      </section>
+      {isBuiltInModuleVisible(siteContent, 'gallery-intro') && (
+        <section className="bg-[#eef8fe] py-10 sm:py-14">
+          <div className="site-container">
+            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
+              {galleryContent.heading}
+            </h1>
+            <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
+              {galleryContent.description}
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* Category Filter Bar */}
       <section className="border-b border-[#0a74b5]/10 bg-white">
@@ -139,7 +146,7 @@ export function GalleryPage() {
         </div>
       </section>
 
-      <CustomModulesSection page="gallery" placement="top" />
+      <CustomModulesSection page="gallery" placement="top" onNavigate={onNavigate} />
 
       <section className="py-10 sm:py-14 lg:py-16">
         <div className="site-container">
@@ -228,7 +235,7 @@ export function GalleryPage() {
         </div>
       </section>
 
-      <CustomModulesSection page="gallery" placement="bottom" />
+      <CustomModulesSection page="gallery" placement="bottom" onNavigate={onNavigate} />
 
       {/* Full-Screen Lightbox */}
       {activeItem &&

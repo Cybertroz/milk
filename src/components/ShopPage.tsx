@@ -44,6 +44,8 @@ import {
 import { ASSET_IMAGES } from '../content/dairyContent';
 import { auth, saveQuoteToFirestore } from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
 import { SectionPageBreak } from './SectionPageBreak';
 import { TiltProductCard } from './TiltProductCard';
@@ -83,6 +85,8 @@ export function ShopPage({
   onOpenQuickView,
   onCloseQuickView,
 }: ShopPageProps) {
+  const { siteContent } = useSiteContent();
+  const shopContent = getResolvedPageSections(siteContent).shop;
   const [shopMode, setShopMode] = useState<
     'retail' | 'quick-order' | 'wholesale' | 'virtual-tour'
   >(initialMode);
@@ -120,15 +124,16 @@ export function ShopPage({
       {/* Page Header Band */}
       <section className="bg-[#eef8fe] py-6 sm:py-14">
         <div className="site-container flex flex-col min-[861px]:flex-row min-[861px]:items-end justify-between gap-4 sm:gap-6">
-          <div>
-            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
-              Shop Dairy Products
-            </h1>
-            <p className="hidden sm:block text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-              Order directly from Limuru Dairy Farmers’ Co-operative Society. Free
-              delivery on orders over KES 1,500 across Limuru, Kiambu &amp; Nairobi.
-            </p>
-          </div>
+          {isBuiltInModuleVisible(siteContent, 'shop-intro') && (
+            <div>
+              <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
+                {shopContent.heading}
+              </h1>
+              <p className="hidden sm:block text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
+                {shopContent.description}
+              </p>
+            </div>
+          )}
 
           {/* Retail vs Quick Order vs Wholesale Switcher */}
           <div

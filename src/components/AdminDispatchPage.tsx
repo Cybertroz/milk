@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   CheckCircle2,
   CloudUpload,
   Copy,
   Edit3,
-  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -16,7 +13,6 @@ import {
   Layers,
   Lock,
   Newspaper,
-  Plus,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -34,11 +30,7 @@ import type {
   BulkQuoteReceipt,
   CmsGalleryItem,
   CmsMediaArticle,
-  CmsModuleLayout,
-  CmsModulePlacement,
-  CmsPageTarget,
   ContactInquiryRecord,
-  CustomPageModule,
   FarmerServiceRequestRecord,
   OrderReceipt,
   PageRoute,
@@ -52,9 +44,11 @@ import {
   updateOrderDispatchStatusInFirestore,
 } from '../lib/firebase';
 import { useSiteContent } from '../context/SiteContentContext';
-import { COOP_STOCK_IMAGE_LIBRARY } from '../utils/siteContent';
+import { COOP_STOCK_IMAGE_LIBRARY, getBuiltInModuleState } from '../utils/siteContent';
 import { buildApiHeaders, resolveApiUrl, resolveAssetUrl } from '../utils/wpConfig';
+import { getCmdRoutePath } from '../utils/routing';
 import { ResilientImage } from './BrandMark';
+import { CpanelModulesPanel } from './CpanelModulesPanel';
 
 interface AdminDispatchPageProps {
   authUser: AuthUser | null;
@@ -64,32 +58,6 @@ interface AdminDispatchPageProps {
 
 type CpanelTab = 'overview' | 'content' | 'media' | 'modules' | 'orders' | 'farmers' | 'inquiries' | 'backup';
 type ContentSubSection = 'home' | 'about' | 'footer';
-
-const PAGE_TARGET_OPTIONS: Array<{ value: CmsPageTarget; label: string }> = [
-  { value: 'home', label: 'Homepage' },
-  { value: 'about', label: 'About Us & Leadership' },
-  { value: 'farmer-services', label: 'Farmer Services' },
-  { value: 'certifications', label: 'Certifications' },
-  { value: 'shop', label: 'Shop & Wholesale' },
-  { value: 'gallery', label: 'Photo Gallery' },
-  { value: 'media', label: 'Media Centre' },
-];
-
-const CTA_ROUTE_OPTIONS: Array<{ value: PageRoute; label: string }> = [
-  { value: 'shop', label: 'Shop Catalog' },
-  { value: 'about', label: 'About Us' },
-  { value: 'farmer-services', label: 'Farmer Services' },
-  { value: 'certifications', label: 'Certifications' },
-  { value: 'gallery', label: 'Photo Gallery' },
-  { value: 'media', label: 'Media Centre' },
-  { value: 'home', label: 'Homepage' },
-];
-
-const LAYOUT_OPTIONS: Array<{ value: CmsModuleLayout; label: string; hint: string }> = [
-  { value: 'feature-split', label: 'Split Story & Photo', hint: 'Balanced 2-column section with framed image' },
-  { value: 'banner-callout', label: 'Deep Navy Callout Banner', hint: 'Full-width announcement strip with CTA' },
-  { value: 'spotlight-card', label: 'Spotlight Card', hint: 'Elevated sky-tinted feature card' },
-];
 
 function cloneSiteContent(src: SiteEditableContent): SiteEditableContent {
   return JSON.parse(JSON.stringify(src)) as SiteEditableContent;
@@ -109,6 +77,7 @@ export function AdminDispatchPage({
   const [needsSetup, setNeedsSetup] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [cmdLinkCopied, setCmdLinkCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [firestoreOrders, setFirestoreOrders] = useState<OrderReceipt[]>([]);
 
@@ -145,19 +114,6 @@ export function AdminDispatchPage({
   const [newArticleBody, setNewArticleBody] = useState('');
   const [newArticleImage, setNewArticleImage] = useState(COOP_STOCK_IMAGE_LIBRARY[3].url);
   const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
-
-  // Custom Module Builder Form
-  const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
-  const [modPage, setModPage] = useState<CmsPageTarget>('home');
-  const [modPlacement, setModPlacement] = useState<CmsModulePlacement>('bottom');
-  const [modLayout, setModLayout] = useState<CmsModuleLayout>('feature-split');
-  const [modEyebrow, setModEyebrow] = useState('Cooperative Update');
-  const [modTitle, setModTitle] = useState('');
-  const [modBody, setModBody] = useState('');
-  const [modImage, setModImage] = useState('');
-  const [modImageCaption, setModImageCaption] = useState('');
-  const [modCtaLabel, setModCtaLabel] = useState('');
-  const [modCtaRoute, setModCtaRoute] = useState<PageRoute>('shop');
 
   const [overview, setOverview] = useState<{
     orders: OrderReceipt[];
@@ -242,23 +198,42 @@ export function AdminDispatchPage({
     [adminToken, sessionToken]
   );
 
+  const checkAdminStatus = React.useCallback(async () => {
+    try {
+      const headers: Record<string, string> = {};
+      if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+      const res = await fetch(resolveApiUrl('/api/admin/status'), {
+        credentials: 'same-origin',
+        headers: buildApiHeaders(headers),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        authenticated?: boolean;
+        actor?: string;
+        needsSetup?: boolean;
+      };
+      setNeedsSetup(Boolean(data.needsSetup));
+      if (data.authenticated) {
+        setEmailAdminUnlocked(true);
+        setUnlockedActor(data.actor || 'authorized-admin');
+      } else {
+        setEmailAdminUnlocked(false);
+        setUnlockedActor('');
+      }
+    } catch {
+      // ignore network error during background status check
+    }
+  }, [sessionToken]);
+
   useEffect(() => {
-    const headers: Record<string, string> = {};
-    if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
-    fetch(resolveApiUrl('/api/admin/status'), {
-      credentials: 'same-origin',
-      headers: buildApiHeaders(headers),
-    })
-      .then((res) => res.json())
-      .then((data: { authenticated?: boolean; actor?: string; needsSetup?: boolean }) => {
-        setNeedsSetup(Boolean(data.needsSetup));
-        if (data.authenticated) {
-          setEmailAdminUnlocked(true);
-          setUnlockedActor(data.actor || BOOTSTRAPPED_ADMIN_EMAIL);
-        }
-      })
-      .catch(() => {});
-  }, [sessionToken, authUser?.email]);
+    void checkAdminStatus();
+  }, [checkAdminStatus, authUser?.email]);
+
+  useEffect(() => {
+    return () => {
+      setPasscode('');
+    };
+  }, []);
 
   useEffect(() => {
     if (isUnlocked) {
@@ -310,6 +285,7 @@ export function AdminDispatchPage({
       });
       const data = await res.json();
       if (!res.ok || !data.adminToken) {
+        setPasscode('');
         setError(data.error ?? 'Authentication failed.');
         return;
       }
@@ -341,7 +317,9 @@ export function AdminDispatchPage({
     }
     setDraft(cloneSiteContent(res.content));
     setIsDirty(false);
-    setSuccessMsg(message);
+    setSuccessMsg(
+      res.writtenToCode ? `${message} Written to site source code.` : message
+    );
     return true;
   };
 
@@ -358,7 +336,11 @@ export function AdminDispatchPage({
     }
     setDraft(cloneSiteContent(res.content));
     setIsDirty(false);
-    setSuccessMsg('Restored default Limuru Dairy copy while keeping uploaded images.');
+    setSuccessMsg(
+      res.writtenToCode
+        ? 'Restored default Limuru Dairy copy and synced source code while keeping uploaded images.'
+        : 'Restored default Limuru Dairy copy while keeping uploaded images.'
+    );
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -499,91 +481,6 @@ export function AdminDispatchPage({
       setNewArticleSummary('');
       setNewArticleBody('');
     }
-  };
-
-  const resetModuleForm = () => {
-    setEditingModuleId(null);
-    setModPage('home');
-    setModPlacement('bottom');
-    setModLayout('feature-split');
-    setModEyebrow('Cooperative Update');
-    setModTitle('');
-    setModBody('');
-    setModImage('');
-    setModImageCaption('');
-    setModCtaLabel('');
-    setModCtaRoute('shop');
-  };
-
-  const handleSaveCustomModule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modTitle.trim() || !modBody.trim()) {
-      setError('Module heading and body text are required.');
-      return;
-    }
-
-    let nextModules: CustomPageModule[];
-    if (editingModuleId) {
-      nextModules = draft.customModules.map((m) =>
-        m.id === editingModuleId
-          ? {
-              ...m,
-              page: modPage,
-              placement: modPlacement,
-              layout: modLayout,
-              eyebrow: modEyebrow.trim() || 'Cooperative Highlight',
-              title: modTitle.trim(),
-              body: modBody.trim(),
-              image: modImage.trim() || undefined,
-              imageCaption: modImageCaption.trim() || undefined,
-              ctaLabel: modCtaLabel.trim() || undefined,
-              ctaRoute: modCtaLabel.trim() ? modCtaRoute : undefined,
-            }
-          : m
-      );
-    } else {
-      const nextOrder =
-        draft.customModules.reduce((max, m) => Math.max(max, m.order), -1) + 1;
-      const created: CustomPageModule = {
-        id: `mod-${Date.now()}`,
-        page: modPage,
-        placement: modPlacement,
-        layout: modLayout,
-        eyebrow: modEyebrow.trim() || 'Cooperative Highlight',
-        title: modTitle.trim(),
-        body: modBody.trim(),
-        image: modImage.trim() || undefined,
-        imageCaption: modImageCaption.trim() || undefined,
-        ctaLabel: modCtaLabel.trim() || undefined,
-        ctaRoute: modCtaLabel.trim() ? modCtaRoute : undefined,
-        visible: true,
-        order: nextOrder,
-      };
-      nextModules = [...draft.customModules, created];
-    }
-
-    const targetLabel =
-      PAGE_TARGET_OPTIONS.find((p) => p.value === modPage)?.label ?? modPage;
-    const ok = await commitSiteContent(
-      { ...draft, customModules: nextModules },
-      editingModuleId
-        ? `Updated module on ${targetLabel}.`
-        : `Published new module onto ${targetLabel}!`
-    );
-    if (ok) {
-      resetModuleForm();
-    }
-  };
-
-  const handleMoveModule = async (idx: number, delta: -1 | 1) => {
-    const swapIdx = idx + delta;
-    if (swapIdx < 0 || swapIdx >= draft.customModules.length) return;
-    const next = [...draft.customModules];
-    const tmp = next[idx];
-    next[idx] = next[swapIdx];
-    next[swapIdx] = tmp;
-    const reindexed = next.map((m, i) => ({ ...m, order: i }));
-    await commitSiteContent({ ...draft, customModules: reindexed }, 'Module order updated.');
   };
 
   const handleGoogleDriveBackup = async () => {
@@ -795,10 +692,10 @@ export function AdminDispatchPage({
             </div>
             <div>
               <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
-                Cooperative Site cPanel · Maziwa House
+                Private Site cPanel &amp; CMD Console · Maziwa House
               </div>
               <h1 className="text-xl sm:text-2xl font-bold text-[#0d2433] mt-0.5">
-                Site cPanel, Page Modules &amp; Dispatch Admin
+                Site cPanel, CMD &amp; Dispatch Admin
               </h1>
               {isUnlocked && unlockedActor && (
                 <div className="text-xs text-[#0d2433]/65 mt-0.5">
@@ -810,18 +707,44 @@ export function AdminDispatchPage({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {isUnlocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminToken(null);
-                  setEmailAdminUnlocked(false);
-                  setOverview(null);
-                  setSuccessMsg('');
-                }}
-                className="rounded-xl px-4 py-2.5 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
-              >
-                Lock cPanel
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="cpanel-copy-cmd-link-btn"
+                  onClick={() => {
+                    const liveUrl = `${window.location.origin}${getCmdRoutePath()}`;
+                    if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard.writeText(liveUrl);
+                    }
+                    setCmdLinkCopied(true);
+                    setSuccessMsg(`Private CMD link copied: ${getCmdRoutePath()}`);
+                    window.setTimeout(() => setCmdLinkCopied(false), 2200);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 bg-white hover:bg-[#eef8fe] text-[#0a74b5] border border-[#c3e8fb] text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                >
+                  {cmdLinkCopied ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{cmdLinkCopied ? 'Copied!' : 'Copy CMD Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminToken(null);
+                    setEmailAdminUnlocked(false);
+                    setUnlockedActor('');
+                    setPasscode('');
+                    setOverview(null);
+                    setError('');
+                    setSuccessMsg('');
+                  }}
+                  className="rounded-xl px-4 py-2.5 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                >
+                  Lock cPanel
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -867,6 +790,11 @@ export function AdminDispatchPage({
                       id="cpanel-passcode-input"
                       data-testid="cpanel-passcode-input"
                       type="password"
+                      autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      minLength={needsSetup ? 8 : undefined}
                       value={passcode}
                       onChange={(e) => setPasscode(e.target.value)}
                       placeholder={needsSetup ? 'Create cPanel passcode...' : 'Enter cPanel passcode...'}
@@ -899,29 +827,32 @@ export function AdminDispatchPage({
 
             <div className="lg:col-span-5 bg-white border border-[#c3e8fb] p-6 rounded-2xl shadow-sm space-y-4">
               <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                Owner Google Sign-In
+                Authorized Owner Access
               </div>
               <p className="text-xs text-[#0d2433]/75 leading-relaxed">
-                Signed in as <strong>{currentUserEmail || 'Guest'}</strong>. Authorized cooperative owner{' '}
-                <strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong> can also sign in with Google or My Orders Email OTP.
+                Session: <strong>{currentUserEmail ? 'Signed in' : 'Guest'}</strong>. Authorized
+                administrators can unlock via their verified My Orders Email OTP session or the
+                staff passcode. Google sign-in below connects Cloud Backup after unlocking.
               </p>
               <button
                 type="button"
                 onClick={() => {
+                  setError('');
                   void signInWithGoogleDrivePopup().then((res) => {
                     if (res?.accessToken) {
                       setGoogleAccessToken(res.accessToken);
-                      if (res.authUser.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
-                        setEmailAdminUnlocked(true);
-                        setUnlockedActor(res.authUser.email);
-                      }
+                      void checkAdminStatus();
+                      setSuccessMsg('');
+                      setError(
+                        'Google account connected for Cloud Backup. To unlock the console, enter your staff passcode or verify via My Orders Email OTP.'
+                      );
                     }
                   });
                 }}
                 className="w-full rounded-xl inline-flex items-center justify-center gap-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider px-4 py-3 cursor-pointer transition-colors"
               >
                 <User className="w-4 h-4 text-[#8fd5f7]" />
-                <span>Sign in with Google ({BOOTSTRAPPED_ADMIN_EMAIL})</span>
+                <span>Connect Authorized Google Account</span>
               </button>
             </div>
           </div>
@@ -1042,17 +973,17 @@ export function AdminDispatchPage({
                       <div className="w-10 h-10 bg-[#eef8fe] text-[#0a74b5] rounded-xl flex items-center justify-center font-bold">
                         2
                       </div>
-                      <h3 className="text-base font-bold text-[#0d2433]">Custom Page Modules</h3>
+                      <h3 className="text-base font-bold text-[#0d2433]">Page Modules &amp; Wording</h3>
                     </div>
                     <p className="text-xs text-[#0d2433]/70 leading-relaxed">
-                      Add split story sections, announcement banners, or spotlight cards onto any page instantly.
+                      Edit built-in page module wording across every page or create custom split story sections and banners.
                     </p>
                     <button
                       type="button"
                       onClick={() => setActiveTab('modules')}
                       className="w-full rounded-xl bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white border border-[#c3e8fb] py-2 text-xs font-bold text-[#0d2433] transition-colors cursor-pointer"
                     >
-                      Open Modules Builder →
+                      Edit Page Modules &amp; Wording →
                     </button>
                   </div>
 
@@ -1237,78 +1168,87 @@ export function AdminDispatchPage({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="space-y-3">
-                        <h3 className="text-sm font-bold text-[#0d2433]">Shop Showcase Header</h3>
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Eyebrow</span>
-                          <input
-                            type="text"
-                            value={draft.home.shopEyebrow}
-                            onChange={(e) => updateDraftHome({ shopEyebrow: e.target.value })}
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Main Heading</span>
-                          <input
-                            type="text"
-                            value={draft.home.shopHeading}
-                            onChange={(e) => updateDraftHome({ shopHeading: e.target.value })}
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Description</span>
-                          <textarea
-                            rows={3}
-                            value={draft.home.shopDescription}
-                            onChange={(e) => updateDraftHome({ shopDescription: e.target.value })}
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-xs"
-                          />
-                        </label>
-                      </div>
+                    {(!getBuiltInModuleState(draft, 'home-shop-showcase').deleted ||
+                      !getBuiltInModuleState(draft, 'home-newsletter').deleted) && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {!getBuiltInModuleState(draft, 'home-shop-showcase').deleted && (
+                          <div className="space-y-3">
+                            <h3 className="text-sm font-bold text-[#0d2433]">Shop Showcase Header</h3>
+                            <label className="block">
+                              <span className="text-xs font-semibold text-[#0d2433]">Eyebrow</span>
+                              <input
+                                type="text"
+                                value={draft.home.shopEyebrow}
+                                onChange={(e) => updateDraftHome({ shopEyebrow: e.target.value })}
+                                className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-xs font-semibold text-[#0d2433]">Main Heading</span>
+                              <input
+                                type="text"
+                                value={draft.home.shopHeading}
+                                onChange={(e) => updateDraftHome({ shopHeading: e.target.value })}
+                                className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-xs font-semibold text-[#0d2433]">Description</span>
+                              <textarea
+                                rows={3}
+                                value={draft.home.shopDescription}
+                                onChange={(e) => updateDraftHome({ shopDescription: e.target.value })}
+                                className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-xs"
+                              />
+                            </label>
+                          </div>
+                        )}
 
-                      <div className="space-y-3">
-                        <h3 className="text-sm font-bold text-[#0d2433]">Newsletter Banner</h3>
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Heading</span>
-                          <input
-                            type="text"
-                            value={draft.home.newsletterHeading}
-                            onChange={(e) => updateDraftHome({ newsletterHeading: e.target.value })}
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Description</span>
-                          <textarea
-                            rows={4}
-                            value={draft.home.newsletterDescription}
-                            onChange={(e) =>
-                              updateDraftHome({ newsletterDescription: e.target.value })
-                            }
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-xs"
-                          />
-                        </label>
+                        {!getBuiltInModuleState(draft, 'home-newsletter').deleted && (
+                          <div className="space-y-3">
+                            <h3 className="text-sm font-bold text-[#0d2433]">Newsletter Banner</h3>
+                            <label className="block">
+                              <span className="text-xs font-semibold text-[#0d2433]">Heading</span>
+                              <input
+                                type="text"
+                                value={draft.home.newsletterHeading}
+                                onChange={(e) => updateDraftHome({ newsletterHeading: e.target.value })}
+                                className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="text-xs font-semibold text-[#0d2433]">Description</span>
+                              <textarea
+                                rows={4}
+                                value={draft.home.newsletterDescription}
+                                onChange={(e) =>
+                                  updateDraftHome({ newsletterDescription: e.target.value })
+                                }
+                                className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-xs"
+                              />
+                            </label>
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
 
                 {contentSection === 'about' && (
                   <div className="space-y-6">
-                    <label className="block">
-                      <span className="text-xs font-bold text-[#0d2433]">
-                        About Page Opening Intro Statement
-                      </span>
-                      <textarea
-                        rows={3}
-                        value={draft.about.intro}
-                        onChange={(e) => updateDraftAbout({ intro: e.target.value })}
-                        className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm text-[#0d2433]"
-                      />
-                    </label>
+                    {!getBuiltInModuleState(draft, 'about-intro').deleted && (
+                      <label className="block">
+                        <span className="text-xs font-bold text-[#0d2433]">
+                          About Page Opening Intro Statement
+                        </span>
+                        <textarea
+                          rows={3}
+                          value={draft.about.intro}
+                          onChange={(e) => updateDraftAbout({ intro: e.target.value })}
+                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm text-[#0d2433]"
+                        />
+                      </label>
+                    )}
 
                     <div className="rounded-2xl border border-[#c3e8fb] bg-[#eef8fe]/40 p-5 space-y-4">
                       <div className="text-xs font-bold uppercase tracking-wider text-[#0a74b5]">
@@ -1430,7 +1370,7 @@ export function AdminDispatchPage({
 
                     <div className="rounded-2xl border border-[#c3e8fb] bg-[#eef8fe]/40 p-5 space-y-4">
                       <div className="text-xs font-bold uppercase tracking-wider text-[#0a74b5]">
-                        Who We Are &amp; Vision / Mission
+                        Who We Are {!getBuiltInModuleState(draft, 'about-vision-mission').deleted && '& Vision / Mission'}
                       </div>
                       <label className="block">
                         <span className="text-xs font-semibold text-[#0d2433]">Who We Are Paragraphs</span>
@@ -1448,26 +1388,28 @@ export function AdminDispatchPage({
                           className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-white px-3 py-2 text-xs leading-relaxed"
                         />
                       </label>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Vision Statement</span>
-                          <textarea
-                            rows={3}
-                            value={draft.about.visionStatement}
-                            onChange={(e) => updateDraftAbout({ visionStatement: e.target.value })}
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-xs font-semibold text-[#0d2433]">Mission Statement</span>
-                          <textarea
-                            rows={3}
-                            value={draft.about.missionStatement}
-                            onChange={(e) => updateDraftAbout({ missionStatement: e.target.value })}
-                            className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
-                          />
-                        </label>
-                      </div>
+                      {!getBuiltInModuleState(draft, 'about-vision-mission').deleted && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <label className="block">
+                            <span className="text-xs font-semibold text-[#0d2433]">Vision Statement</span>
+                            <textarea
+                              rows={3}
+                              value={draft.about.visionStatement}
+                              onChange={(e) => updateDraftAbout({ visionStatement: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-xs font-semibold text-[#0d2433]">Mission Statement</span>
+                            <textarea
+                              rows={3}
+                              value={draft.about.missionStatement}
+                              onChange={(e) => updateDraftAbout({ missionStatement: e.target.value })}
+                              className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                            />
+                          </label>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1977,328 +1919,21 @@ export function AdminDispatchPage({
               </div>
             )}
 
-            {/* TAB 3: CUSTOM PAGE MODULES BUILDER */}
+            {/* TAB 3: PAGE MODULES & WORDING EDITOR */}
             {activeTab === 'modules' && (
-              <div className="space-y-6">
-                <div className="bg-white border border-[#c3e8fb] rounded-2xl p-5 sm:p-7 shadow-sm space-y-5">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <h2 className="text-base font-bold text-[#0d2433]">
-                        {editingModuleId ? 'Edit Custom Page Module' : 'Add a New Module to Any Page'}
-                      </h2>
-                      <p className="text-xs text-[#0d2433]/70 mt-0.5">
-                        Create announcements, seasonal highlights, or photo-and-story sections and place them at the top or bottom of any page.
-                      </p>
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleSaveCustomModule} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Target Page</span>
-                        <select
-                          data-testid="cpanel-module-page-select"
-                          value={modPage}
-                          onChange={(e) => setModPage(e.target.value as CmsPageTarget)}
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2.5 text-sm font-semibold text-[#0d2433]"
-                        >
-                          {PAGE_TARGET_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Placement</span>
-                        <select
-                          value={modPlacement}
-                          onChange={(e) => setModPlacement(e.target.value as CmsModulePlacement)}
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2.5 text-sm font-semibold text-[#0d2433]"
-                        >
-                          <option value="bottom">Below Main Page Content</option>
-                          <option value="top">Near Top of Page</option>
-                        </select>
-                      </label>
-
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Module Layout</span>
-                        <select
-                          value={modLayout}
-                          onChange={(e) => setModLayout(e.target.value as CmsModuleLayout)}
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2.5 text-sm font-semibold text-[#0d2433]"
-                        >
-                          {LAYOUT_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Eyebrow Label</span>
-                        <input
-                          type="text"
-                          value={modEyebrow}
-                          onChange={(e) => setModEyebrow(e.target.value)}
-                          placeholder="e.g. Seasonal Launch"
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Module Heading</span>
-                        <input
-                          type="text"
-                          data-testid="cpanel-module-title-input"
-                          value={modTitle}
-                          onChange={(e) => setModTitle(e.target.value)}
-                          placeholder="e.g. New Tigoni Cold-Chain Collection Schedule"
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                        />
-                      </label>
-                    </div>
-
-                    <label className="block">
-                      <span className="text-xs font-semibold text-[#0d2433]">Module Body Copy</span>
-                      <textarea
-                        rows={3}
-                        data-testid="cpanel-module-body-input"
-                        value={modBody}
-                        onChange={(e) => setModBody(e.target.value)}
-                        placeholder="Write the message or announcement displayed inside this section..."
-                        className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                      />
-                    </label>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">
-                          Image URL (Optional — shown on Split &amp; Spotlight cards)
-                        </span>
-                        <div className="mt-1 flex gap-2">
-                          <input
-                            type="text"
-                            value={modImage}
-                            onChange={(e) => setModImage(e.target.value)}
-                            placeholder="/assets/... or /api/uploads/..."
-                            className="flex-1 rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-xs font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPickerTarget({
-                                label: 'Custom Module Image',
-                                onSelect: (url) => setModImage(url),
-                              })
-                            }
-                            className="px-3 py-2 rounded-xl bg-[#0d2433] text-white text-xs font-bold cursor-pointer shrink-0"
-                          >
-                            Pick Photo
-                          </button>
-                        </div>
-                      </label>
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Image Caption (Optional)</span>
-                        <input
-                          type="text"
-                          value={modImageCaption}
-                          onChange={(e) => setModImageCaption(e.target.value)}
-                          placeholder="e.g. Chilled fleet dispatch bay"
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">
-                          Action Button Label (Optional)
-                        </span>
-                        <input
-                          type="text"
-                          value={modCtaLabel}
-                          onChange={(e) => setModCtaLabel(e.target.value)}
-                          placeholder="e.g. Explore Shop"
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2 text-sm"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-xs font-semibold text-[#0d2433]">Button Links To</span>
-                        <select
-                          value={modCtaRoute}
-                          onChange={(e) => setModCtaRoute(e.target.value as PageRoute)}
-                          className="mt-1 w-full rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/50 px-3 py-2.5 text-sm"
-                        >
-                          {CTA_ROUTE_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    <div className="flex flex-wrap justify-end gap-2.5 pt-2">
-                      {editingModuleId && (
-                        <button
-                          type="button"
-                          onClick={resetModuleForm}
-                          className="rounded-xl bg-[#eef8fe] border border-[#c3e8fb] px-4 py-2.5 text-xs font-bold text-[#0d2433] cursor-pointer"
-                        >
-                          Cancel Edit
-                        </button>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={savingCms}
-                        data-testid="cpanel-add-module-btn"
-                        className="btn-shine inline-flex items-center gap-2 rounded-xl bg-[#0a74b5] hover:bg-[#0d2433] text-white text-xs font-extrabold uppercase tracking-wider px-5 py-3 cursor-pointer disabled:opacity-60"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>
-                          {editingModuleId ? 'Update Page Module' : 'Add Module to Page'}
-                        </span>
-                      </button>
-                    </div>
-                  </form>
-                </div>
-
-                {/* Existing Custom Modules List */}
-                <div className="bg-white border border-[#c3e8fb] rounded-2xl p-5 sm:p-7 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold text-[#0d2433]">
-                      Active Custom Modules ({draft.customModules.length})
-                    </h3>
-                  </div>
-
-                  {draft.customModules.length === 0 ? (
-                    <p className="text-xs text-[#0d2433]/65 py-6 text-center bg-[#eef8fe]/40 rounded-xl border border-dashed border-[#c3e8fb]">
-                      No custom modules created yet. Use the builder above to add a module to any page!
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      {draft.customModules.map((mod, idx) => (
-                        <div
-                          key={mod.id}
-                          className="rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/35 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                        >
-                          <div className="flex items-start gap-3 min-w-0">
-                            {mod.image && (
-                              <img
-                                src={resolveAssetUrl(mod.image)}
-                                alt={mod.title}
-                                className="w-16 h-12 rounded-lg object-cover border border-[#c3e8fb] shrink-0"
-                              />
-                            )}
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                                <span className="px-2 py-0.5 rounded bg-[#0d2433] text-[#8fd5f7]">
-                                  {mod.page}
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-white border border-[#c3e8fb] text-[#0a74b5]">
-                                  {mod.placement}
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-white border border-[#c3e8fb] text-[#0d2433]/75">
-                                  {mod.layout}
-                                </span>
-                              </div>
-                              <div className="text-sm font-bold text-[#0d2433]">{mod.title}</div>
-                              <p className="text-xs text-[#0d2433]/70 line-clamp-2">{mod.body}</p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onNavigate(mod.page)}
-                              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0a74b5] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <span>View</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => void handleMoveModule(idx, -1)}
-                              aria-label="Move module up"
-                              className="p-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0d2433] disabled:opacity-40 cursor-pointer"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === draft.customModules.length - 1}
-                              onClick={() => void handleMoveModule(idx, 1)}
-                              aria-label="Move module down"
-                              className="p-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0d2433] disabled:opacity-40 cursor-pointer"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingModuleId(mod.id);
-                                setModPage(mod.page);
-                                setModPlacement(mod.placement);
-                                setModLayout(mod.layout);
-                                setModEyebrow(mod.eyebrow);
-                                setModTitle(mod.title);
-                                setModBody(mod.body);
-                                setModImage(mod.image || '');
-                                setModImageCaption(mod.imageCaption || '');
-                                setModCtaLabel(mod.ctaLabel || '');
-                                setModCtaRoute(mod.ctaRoute || 'shop');
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0d2433] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = draft.customModules.map((m) =>
-                                  m.id === mod.id ? { ...m, visible: !m.visible } : m
-                                );
-                                void commitSiteContent(
-                                  { ...draft, customModules: next },
-                                  `Updated visibility for "${mod.title}".`
-                                );
-                              }}
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 ${
-                                mod.visible
-                                  ? 'bg-[#f0fdf4] text-[#15803d]'
-                                  : 'bg-[#fef2f2] text-[#991b1b]'
-                              }`}
-                            >
-                              {mod.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                              <span>{mod.visible ? 'Shown' : 'Hidden'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = draft.customModules.filter((m) => m.id !== mod.id);
-                                void commitSiteContent(
-                                  { ...draft, customModules: next },
-                                  `Deleted module "${mod.title}".`
-                                );
-                              }}
-                              aria-label={`Delete module ${mod.title}`}
-                              className="p-1.5 rounded-lg bg-[#fef2f2] text-[#991b1b] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <CpanelModulesPanel
+                draft={draft}
+                isDirty={isDirty}
+                savingCms={savingCms}
+                onUpdateDraft={setDraft}
+                onMarkDirty={() => setIsDirty(true)}
+                onCommitSiteContent={commitSiteContent}
+                onError={(msg) => setError(msg)}
+                onNavigate={onNavigate}
+                onOpenImagePicker={(label, onSelect) =>
+                  setPickerTarget({ label, onSelect })
+                }
+              />
             )}
 
             {/* TAB 4: ORDER DISPATCHES & REQUESTS */}

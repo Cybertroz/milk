@@ -8,6 +8,8 @@ import type {
 } from '../types/dairy';
 import { auth, saveFarmerRequestToFirestore } from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
 import { LocatorSection } from './LocatorSection';
 
@@ -24,6 +26,9 @@ const SERVICE_OPTIONS: Array<{ id: FarmerServiceType; label: string }> = [
 ];
 
 export function FarmerServicesPage({ onNavigate, onApplyStockist }: FarmerServicesPageProps) {
+  const { siteContent } = useSiteContent();
+  const resolvedSections = getResolvedPageSections(siteContent);
+  const fsContent = resolvedSections.farmerServices;
   const [farmerName, setFarmerName] = useState('');
   const [memberNumber, setMemberNumber] = useState('');
   const [phone, setPhone] = useState('');
@@ -98,133 +103,152 @@ export function FarmerServicesPage({ onNavigate, onApplyStockist }: FarmerServic
   return (
     <div data-testid="farmer-services-page" className="animate-page-in">
       {/* Opening Band (Pale Sky) */}
-      <section className="bg-[#eef8fe] py-10 sm:py-14 lg:py-16">
-        <div className="site-container">
-          <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-            Limuru Dairy Cooperative · Beyond Milk
+      {isBuiltInModuleVisible(siteContent, 'fs-hero') && (
+        <section className="bg-[#eef8fe] py-10 sm:py-14 lg:py-16">
+          <div className="site-container">
+            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
+              {fsContent.eyebrow}
+            </div>
+            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433] mt-2">
+              {fsContent.heading}
+            </h1>
+            <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
+              {fsContent.intro}
+            </p>
           </div>
-          <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433] mt-2">
-            Farmer Services
-          </h1>
-          <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
-            Every morning harvest is backed by village milk collection centres,
-            cooperative-milled LIMDA dairy rations, field veterinary care, and modern
-            pasteurization—built to uplift returns across 11,850 member households.
-          </p>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Core Farmer Services 2x2 Architectural Grid (White) */}
-      <section className="bg-white py-12 sm:py-16 lg:py-20">
-        <div className="site-container">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
-                Four Pillars of Member Support
-              </h2>
-              <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-                Integrated farm-to-plant services delivered through transparent
-                cooperative check-off accounts and trained field personnel.
-              </p>
+      {isBuiltInModuleVisible(siteContent, 'fs-pillars') &&
+        (isBuiltInModuleVisible(siteContent, 'fs-pillar-0') ||
+          isBuiltInModuleVisible(siteContent, 'fs-pillar-1') ||
+          isBuiltInModuleVisible(siteContent, 'fs-pillar-2') ||
+          isBuiltInModuleVisible(siteContent, 'fs-pillar-3')) && (
+          <section data-testid="fs-pillars-section" className="bg-white py-12 sm:py-16 lg:py-20">
+            <div className="site-container">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
+                    {fsContent.pillarsHeading}
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
+                    {fsContent.pillarsDescription}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-10 layout-split-2 gap-6">
+                {isBuiltInModuleVisible(siteContent, 'fs-pillar-0') && (
+                  <article
+                    data-testid="fs-pillar-card-0"
+                    className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col"
+                  >
+                    <div className="h-60 overflow-hidden border-b border-[#c3e8fb]">
+                      <ResilientImage
+                        src={ASSET_IMAGES.coolingCentre}
+                        alt="Attendant weighing morning milk beside the Faspol stainless cooling tank at a Limuru Dairy Milk Collection and Cooling Centre"
+                        loading="lazy"
+                        className="w-full h-full object-cover object-center"
+                      />
+                    </div>
+                    <div className="p-7 flex-1">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                        {fsContent.pillars[0].eyebrow}
+                      </div>
+                      <h3 className="text-lg font-bold text-[#0d2433] mt-1">
+                        {fsContent.pillars[0].title}
+                      </h3>
+                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
+                        {fsContent.pillars[0].description}
+                      </p>
+                    </div>
+                  </article>
+                )}
+
+                {isBuiltInModuleVisible(siteContent, 'fs-pillar-1') && (
+                  <article
+                    data-testid="fs-pillar-card-1"
+                    className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col"
+                  >
+                    <ProductStudioVisual
+                      src={ASSET_IMAGES.limdaFeeds}
+                      alt="LIMDA Feeds 70kg High Yield Dairy Meal bag"
+                      loading="lazy"
+                      glowColor="rgba(39, 168, 236, 0.22)"
+                      className="h-60 p-1.5 border-b border-[#c3e8fb]"
+                    />
+                    <div className="p-7 flex-1">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                        {fsContent.pillars[1].eyebrow}
+                      </div>
+                      <h3 className="text-lg font-bold text-[#0d2433] mt-1">
+                        {fsContent.pillars[1].title}
+                      </h3>
+                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
+                        {fsContent.pillars[1].description}
+                      </p>
+                    </div>
+                  </article>
+                )}
+
+                {isBuiltInModuleVisible(siteContent, 'fs-pillar-2') && (
+                  <article
+                    data-testid="fs-pillar-card-2"
+                    className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col"
+                  >
+                    <div className="h-60 overflow-hidden border-b border-[#c3e8fb]">
+                      <ResilientImage
+                        src={ASSET_IMAGES.scrollingVet}
+                        alt="LIMDA Feeds veterinary field team examining a dairy cow on a member farm"
+                        loading="lazy"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                    <div className="p-7 flex-1">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                        {fsContent.pillars[2].eyebrow}
+                      </div>
+                      <h3 className="text-lg font-bold text-[#0d2433] mt-1">
+                        {fsContent.pillars[2].title}
+                      </h3>
+                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
+                        {fsContent.pillars[2].description}
+                      </p>
+                    </div>
+                  </article>
+                )}
+
+                {isBuiltInModuleVisible(siteContent, 'fs-pillar-3') && (
+                  <article
+                    data-testid="fs-pillar-card-3"
+                    className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col"
+                  >
+                    <div className="h-60 overflow-hidden border-b border-[#c3e8fb]">
+                      <ResilientImage
+                        src={ASSET_IMAGES.plantEquipment}
+                        alt="Stainless steel milk processing and pasteurization equipment at Limuru Dairy"
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="p-7 flex-1">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+                        {fsContent.pillars[3].eyebrow}
+                      </div>
+                      <h3 className="text-lg font-bold text-[#0d2433] mt-1">
+                        {fsContent.pillars[3].title}
+                      </h3>
+                      <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
+                        {fsContent.pillars[3].description}
+                      </p>
+                    </div>
+                  </article>
+                )}
+              </div>
             </div>
-          </div>
-
-          <div className="mt-10 layout-split-2 gap-6">
-            <article className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col">
-              <div className="h-60 overflow-hidden border-b border-[#c3e8fb]">
-                <ResilientImage
-                  src={ASSET_IMAGES.coolingCentre}
-                  alt="Attendant weighing morning milk beside the Faspol stainless cooling tank at a Limuru Dairy Milk Collection and Cooling Centre"
-                  loading="lazy"
-                  className="w-full h-full object-cover object-center"
-                />
-              </div>
-              <div className="p-7 flex-1">
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  Collection Centre Level
-                </div>
-                <h3 className="text-lg font-bold text-[#0d2433] mt-1">
-                  Farmers’ Collection Centres
-                </h3>
-                <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
-                  Community collection centres across Limuru and Kiambu where trained
-                  clerks weigh, strain, and grade every farmer’s morning milk cleanly
-                  and transparently.
-                </p>
-              </div>
-            </article>
-
-            <article className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col">
-              <ProductStudioVisual
-                src={ASSET_IMAGES.limdaFeeds}
-                alt="LIMDA Feeds 70kg High Yield Dairy Meal bag"
-                loading="lazy"
-                glowColor="rgba(39, 168, 236, 0.22)"
-                className="h-60 p-1.5 border-b border-[#c3e8fb]"
-              />
-              <div className="p-7 flex-1">
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  Nutrition
-                </div>
-                <h3 className="text-lg font-bold text-[#0d2433] mt-1">LIMDA Feeds</h3>
-                <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
-                  High-yield dairy meal, calf pellets, and mineral supplements
-                  formulated in-house and supplied on affordable check-off terms to
-                  members.
-                </p>
-              </div>
-            </article>
-
-            <article className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col">
-              <div className="h-60 overflow-hidden border-b border-[#c3e8fb]">
-                <ResilientImage
-                  src={ASSET_IMAGES.scrollingVet}
-                  alt="LIMDA Feeds veterinary field team examining a dairy cow on a member farm"
-                  loading="lazy"
-                  className="w-full h-full object-cover object-top"
-                />
-              </div>
-              <div className="p-7 flex-1">
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  Field Advisory &amp; Herd Health
-                </div>
-                <h3 className="text-lg font-bold text-[#0d2433] mt-1">
-                  Extension &amp; Veterinary Services
-                </h3>
-                <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
-                  On-farm training in clean milking hygiene and fodder conservation,
-                  paired with cooperative veterinary care, AI breeding, vaccinations,
-                  and mastitis control.
-                </p>
-              </div>
-            </article>
-
-            <article className="rounded-2xl bg-white border border-[#c3e8fb] overflow-hidden shadow-[0_12px_36px_-24px_rgba(13,36,51,0.14)] flex flex-col">
-              <div className="h-60 overflow-hidden border-b border-[#c3e8fb]">
-                <ResilientImage
-                  src={ASSET_IMAGES.plantEquipment}
-                  alt="Stainless steel milk processing and pasteurization equipment at Limuru Dairy"
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="p-7 flex-1">
-                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
-                  Milk Processing
-                </div>
-                <h3 className="text-lg font-bold text-[#0d2433] mt-1">
-                  Milk Processing &amp; Pasteurization
-                </h3>
-                <p className="text-sm text-[#0d2433]/75 mt-2.5 leading-relaxed">
-                  Inside our hygienic stainless-steel processing plant in Limuru,
-                  raw milk is clarified, homogenized, and gently pasteurized under
-                  strict KEBS and Kenya Dairy Board quality controls.
-                </p>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
+          </section>
+        )}
 
       {/* Interactive Collection Centres & Retail Stockists Directory / Map */}
       <LocatorSection onApplyStockist={onApplyStockist} />
@@ -271,19 +295,18 @@ export function FarmerServicesPage({ onNavigate, onApplyStockist }: FarmerServic
             </div>
           </div>
 
+          {isBuiltInModuleVisible(siteContent, 'fs-dispatch') && (
           <div className="layout-split-5-7 gap-8 lg:gap-10 items-start bg-[#eef8fe]/45 border border-[#c3e8fb] rounded-2xl p-6 sm:p-8 lg:p-10">
             <div className="space-y-4">
               <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-[#0a74b5]">
                 <ClipboardList className="w-4 h-4" aria-hidden="true" />
-                <span>Cooperative Field Dispatch</span>
+                <span>{fsContent.dispatchEyebrow}</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0d2433]">
-                Book Vet Visit, AI Breeding or LIMDA Feeds Delivery
+                {fsContent.dispatchHeading}
               </h2>
               <p className="text-sm text-[#0d2433]/75 leading-relaxed">
-                Submit your route and member details below to schedule on-farm veterinary
-                assistance, AI insemination, or check-off dairy meal delivery along your
-                collection route.
+                {fsContent.dispatchDescription}
               </p>
               <div className="w-full aspect-[4/3] rounded-xl overflow-hidden border border-[#c3e8fb] bg-white">
                 <ResilientImage
@@ -456,6 +479,7 @@ export function FarmerServicesPage({ onNavigate, onApplyStockist }: FarmerServic
               )}
             </div>
           </div>
+          )}
         </div>
       </section>
 
@@ -491,14 +515,6 @@ export function FarmerServicesPage({ onNavigate, onApplyStockist }: FarmerServic
 
           {onNavigate && (
             <div className="flex flex-wrap lg:flex-col gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigate('certifications')}
-                className="inline-flex items-center justify-between gap-3 bg-white hover:bg-[#eef8fe] border border-[#c3e8fb] px-5 py-3 text-xs font-bold uppercase tracking-wider text-[#0d2433] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>View Certifications</span>
-                <ArrowRight className="w-4 h-4 text-[#0a74b5]" aria-hidden="true" />
-              </button>
               <button
                 type="button"
                 onClick={() => onNavigate('shop')}

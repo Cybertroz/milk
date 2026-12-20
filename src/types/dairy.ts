@@ -24,7 +24,6 @@ export type PageRoute =
   | 'about'
   | 'shop'
   | 'farmer-services'
-  | 'certifications'
   | 'gallery'
   | 'media'
   | 'admin';
@@ -313,6 +312,60 @@ export interface CmsTrustPromiseItem {
   body: string;
 }
 
+export interface CmsPageSectionsContent {
+  farmerServices: {
+    eyebrow: string;
+    heading: string;
+    intro: string;
+    pillarsHeading: string;
+    pillarsDescription: string;
+    pillars: Array<{
+      eyebrow: string;
+      title: string;
+      description: string;
+    }>;
+    dispatchEyebrow: string;
+    dispatchHeading: string;
+    dispatchDescription: string;
+  };
+  shop: {
+    heading: string;
+    description: string;
+  };
+  gallery: {
+    heading: string;
+    description: string;
+  };
+  media: {
+    heading: string;
+    description: string;
+    enquiriesHeading: string;
+    enquiriesDescription: string;
+  };
+}
+
+export type BuiltInModuleKey =
+  | 'home-shop-showcase'
+  | 'home-newsletter'
+  | 'fs-hero'
+  | 'fs-pillars'
+  | 'fs-pillar-0'
+  | 'fs-pillar-1'
+  | 'fs-pillar-2'
+  | 'fs-pillar-3'
+  | 'fs-dispatch'
+  | 'shop-intro'
+  | 'gallery-intro'
+  | 'media-intro'
+  | 'media-enquiries'
+  | 'about-intro'
+  | 'about-vision-mission';
+
+export interface BuiltInModuleState {
+  visible: boolean;
+  deleted?: boolean;
+}
+
 export interface SiteEditableContent {
   version: number;
   updatedAt: string;
@@ -360,6 +413,8 @@ export interface SiteEditableContent {
     emailSecondary: string;
     websiteLabel: string;
   };
+  sections?: CmsPageSectionsContent;
+  builtInModules?: Partial<Record<BuiltInModuleKey, BuiltInModuleState>>;
   galleryItems: CmsGalleryItem[];
   mediaArticles: CmsMediaArticle[];
   customModules: CustomPageModule[];

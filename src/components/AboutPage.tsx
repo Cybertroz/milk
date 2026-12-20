@@ -17,6 +17,7 @@ import { ResilientImage } from './BrandMark';
 import { CustomModulesSection } from './CustomModulesSection';
 import { SectionPageBreak } from './SectionPageBreak';
 import { useSiteContent } from '../context/SiteContentContext';
+import { isBuiltInModuleVisible } from '../utils/siteContent';
 
 interface AboutPageProps {
   onNavigate?: (page: PageRoute, sectionId?: string) => void;
@@ -96,19 +97,21 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
   return (
     <div data-testid="about-page" className="animate-page-in">
       {/* Opening Band (Pale Sky) */}
-      <section className="bg-[#eef8fe] py-10 sm:py-14 lg:py-16">
-        <div className="site-container">
-          <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-            Limuru Dairy Farmers’ Co-operative Society Ltd.
+      {isBuiltInModuleVisible(siteContent, 'about-intro') && (
+        <section className="bg-[#eef8fe] py-10 sm:py-14 lg:py-16">
+          <div className="site-container">
+            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
+              Limuru Dairy Farmers’ Co-operative Society Ltd.
+            </div>
+            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433] mt-2">
+              About Us
+            </h1>
+            <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
+              {siteContent.about.intro}
+            </p>
           </div>
-          <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433] mt-2">
-            About Us
-          </h1>
-          <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
-            {siteContent.about.intro}
-          </p>
-        </div>
-      </section>
+        </section>
+      )}
 
       <CustomModulesSection page="about" placement="top" onNavigate={onNavigate} />
 
@@ -231,46 +234,48 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
             </p>
           </div>
 
-          <div className="layout-split-2 gap-5 sm:gap-6 items-stretch">
-            <div className="bg-[#0d2433] text-white p-6 sm:p-9 flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-semibold tracking-wide text-[#8fd5f7]">
-                  {VISION_STATEMENT.eyebrow}
+          {isBuiltInModuleVisible(siteContent, 'about-vision-mission') && (
+            <div className="layout-split-2 gap-5 sm:gap-6 items-stretch">
+              <div className="bg-[#0d2433] text-white p-6 sm:p-9 flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-semibold tracking-wide text-[#8fd5f7]">
+                    {VISION_STATEMENT.eyebrow}
+                  </div>
+                  <p className="text-xs sm:text-sm text-white/75 mt-2 leading-relaxed">
+                    {VISION_STATEMENT.lead}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-bold text-white mt-5 leading-snug text-balance">
+                    {siteContent.about.visionStatement}
+                  </p>
                 </div>
-                <p className="text-xs sm:text-sm text-white/75 mt-2 leading-relaxed">
-                  {VISION_STATEMENT.lead}
-                </p>
-                <p className="text-2xl sm:text-3xl font-bold text-white mt-5 leading-snug text-balance">
-                  {siteContent.about.visionStatement}
-                </p>
+                <div className="mt-8 pt-4 border-t border-white/15 flex items-center justify-between text-xs text-[#8fd5f7]">
+                  <span>Cooperative Direction</span>
+                  <span>11,850 Member Households</span>
+                </div>
               </div>
-              <div className="mt-8 pt-4 border-t border-white/15 flex items-center justify-between text-xs text-[#8fd5f7]">
-                <span>Cooperative Direction</span>
-                <span>11,850 Member Households</span>
-              </div>
-            </div>
 
-            <div className="bg-[#eef8fe] p-6 sm:p-9 border border-[#c3e8fb] flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-semibold tracking-wide text-[#0a74b5]">
-                  {MISSION_STATEMENT.eyebrow}
+              <div className="bg-[#eef8fe] p-6 sm:p-9 border border-[#c3e8fb] flex flex-col justify-between">
+                <div>
+                  <div className="text-xs font-semibold tracking-wide text-[#0a74b5]">
+                    {MISSION_STATEMENT.eyebrow}
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#1b394d] mt-2 leading-relaxed">
+                    {MISSION_STATEMENT.lead}
+                  </p>
+                  <p className="text-base sm:text-lg font-semibold text-[#0d2433] mt-5 leading-relaxed">
+                    {siteContent.about.missionStatement}
+                  </p>
                 </div>
-                <p className="text-xs sm:text-sm text-[#1b394d] mt-2 leading-relaxed">
-                  {MISSION_STATEMENT.lead}
-                </p>
-                <p className="text-base sm:text-lg font-semibold text-[#0d2433] mt-5 leading-relaxed">
-                  {siteContent.about.missionStatement}
-                </p>
-              </div>
-              <div className="mt-8 pt-4 border-t border-[#c3e8fb] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#0a74b5] font-semibold">
-                <span>Sustainable Milk</span>
-                <span aria-hidden="true">·</span>
-                <span>Value Addition</span>
-                <span aria-hidden="true">·</span>
-                <span>Animal Feeds &amp; Vet Care</span>
+                <div className="mt-8 pt-4 border-t border-[#c3e8fb] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#0a74b5] font-semibold">
+                  <span>Sustainable Milk</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Value Addition</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Animal Feeds &amp; Vet Care</span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">

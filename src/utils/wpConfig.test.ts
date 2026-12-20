@@ -65,8 +65,9 @@ test('buildApiHeaders includes X-WP-Nonce only when configured', () => {
 
 test('parseWpInitialPage accepts valid routes and rejects unknown strings', () => {
   assert.equal(parseWpInitialPage('shop'), 'shop');
-  assert.equal(parseWpInitialPage(' Certifications '), 'certifications');
+  assert.equal(parseWpInitialPage('gallery'), 'gallery');
   assert.equal(parseWpInitialPage('farmer-services'), 'farmer-services');
+  assert.equal(parseWpInitialPage('certifications'), null);
   assert.equal(parseWpInitialPage('<script>alert(1)</script>'), null);
   assert.equal(parseWpInitialPage(''), null);
 });

@@ -17,11 +17,13 @@ import {
   SlidingWindowRateLimiter,
   buildSecurityHeaders,
   createLookupCredentials,
+  createSignedAdminSessionToken,
   createSignedEmailSessionToken,
   generateSecureOrderNumber,
   generateSecureQuoteNumber,
   toPublicOrderReceipt,
   verifyRecordAccess,
+  verifySignedAdminSessionToken,
   verifySignedEmailSessionToken,
 } from './serverSecurity';
 
@@ -278,6 +280,19 @@ test('HMAC email session tokens verify cleanly and reject tampering', () => {
 
   const tampered = `${token.slice(0, -1)}${token.endsWith('a') ? 'b' : 'a'}`;
   assert.equal(verifySignedEmailSessionToken(tampered), null);
+});
+
+test('HMAC admin session tokens verify cleanly and reject blank actors, tampering, and expiry', () => {
+  const now = 1_700_000_000_000;
+  const validToken = createSignedAdminSessionToken('dispatch-staff', now);
+  assert.equal(verifySignedAdminSessionToken(validToken, now + 1000)?.actor, 'dispatch-staff');
+  assert.equal(verifySignedAdminSessionToken(validToken, now + 13 * 60 * 60_000), null);
+
+  const tampered = `${validToken.slice(0, -1)}${validToken.endsWith('a') ? 'b' : 'a'}`;
+  assert.equal(verifySignedAdminSessionToken(tampered, now + 1000), null);
+
+  const blankActorToken = createSignedAdminSessionToken('   ', now);
+  assert.equal(verifySignedAdminSessionToken(blankActorToken, now + 1000), null);
 });
 
 test('createOrderReceipt stores sanitized customerEmail on confirmed orders', () => {

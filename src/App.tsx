@@ -4,7 +4,8 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
 import { CustomModulesSection } from './components/CustomModulesSection';
-import { SiteContentProvider } from './context/SiteContentContext';
+import { SiteContentProvider, useSiteContent } from './context/SiteContentContext';
+import { getResolvedPageSections } from './utils/siteContent';
 import type {
   AuthUser,
   CartItem,
@@ -25,9 +26,6 @@ const AdminDispatchPage = lazy(() =>
 );
 const CartDrawer = lazy(() =>
   import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
-);
-const CertificationsPage = lazy(() =>
-  import('./components/CertificationsPage').then((m) => ({ default: m.CertificationsPage }))
 );
 const ContactInquiryModal = lazy(() =>
   import('./components/ContactInquiryModal').then((m) => ({ default: m.ContactInquiryModal }))
@@ -84,6 +82,16 @@ interface FlyingToken {
   startY: number;
   deltaX: number;
   deltaY: number;
+}
+
+function DocumentTitleSync({ activePage }: { activePage: PageRoute }) {
+  const { siteContent } = useSiteContent();
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = getPageMetadata(activePage, getResolvedPageSections(siteContent)).title;
+    }
+  }, [activePage, siteContent]);
+  return null;
 }
 
 function PageRouteFallback() {
@@ -339,11 +347,31 @@ export default function App() {
     }
   }, [cart]);
 
-  // Sync document.title with active page route for SEO & browser tabs
+  // Sync document.title fallback, search-engine robots directive, and referrer policy for private CMD/cPanel route
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.title = getPageMetadata(activePage).title;
+    if (typeof document === 'undefined') return;
+    document.title = getPageMetadata(activePage).title;
+    let robotsMeta = document.querySelector('meta[name="robots"]');
+    if (!robotsMeta) {
+      robotsMeta = document.createElement('meta');
+      robotsMeta.setAttribute('name', 'robots');
+      document.head.appendChild(robotsMeta);
     }
+    robotsMeta.setAttribute(
+      'content',
+      activePage === 'admin' ? 'noindex, nofollow, noarchive' : 'index, follow'
+    );
+
+    let referrerMeta = document.querySelector('meta[name="referrer"]');
+    if (!referrerMeta) {
+      referrerMeta = document.createElement('meta');
+      referrerMeta.setAttribute('name', 'referrer');
+      document.head.appendChild(referrerMeta);
+    }
+    referrerMeta.setAttribute(
+      'content',
+      activePage === 'admin' ? 'no-referrer' : 'strict-origin-when-cross-origin'
+    );
   }, [activePage]);
 
   // Listen to browser hash/history changes so Back/Forward, clean paths, and direct hashes switch blocks smoothly
@@ -635,6 +663,7 @@ export default function App() {
 
   return (
     <SiteContentProvider>
+    <DocumentTitleSync activePage={activePage} />
     <div
       ref={appRootRef}
       className={`limuru-dairy-app min-h-screen flex flex-col bg-white text-[#0d2433] ${
@@ -689,14 +718,6 @@ export default function App() {
               </>
             )}
 
-            {activePage === 'certifications' && (
-              <>
-                <CustomModulesSection page="certifications" placement="top" onNavigate={navigateTo} />
-                <CertificationsPage onNavigate={navigateTo} />
-                <CustomModulesSection page="certifications" placement="bottom" onNavigate={navigateTo} />
-              </>
-            )}
-
             {activePage === 'shop' && (
               <>
                 <CustomModulesSection page="shop" placement="top" onNavigate={navigateTo} />
@@ -717,9 +738,9 @@ export default function App() {
               </>
             )}
 
-            {activePage === 'gallery' && <GalleryPage />}
+            {activePage === 'gallery' && <GalleryPage onNavigate={navigateTo} />}
 
-            {activePage === 'media' && <MediaPage />}
+            {activePage === 'media' && <MediaPage onNavigate={navigateTo} />}
 
             {activePage === 'admin' && (
               <AdminDispatchPage

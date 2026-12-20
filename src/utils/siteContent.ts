@@ -6,11 +6,15 @@ import {
   MISSION_STATEMENT,
   VISION_STATEMENT,
 } from '../content/dairyContent.ts';
+import siteContentOverrides from '../content/siteContentOverrides.json' with { type: 'json' };
 import type {
+  BuiltInModuleKey,
+  BuiltInModuleState,
   CmsGalleryItem,
   CmsMediaArticle,
   CmsModuleLayout,
   CmsModulePlacement,
+  CmsPageSectionsContent,
   CmsPageTarget,
   CmsUploadedImage,
   CustomPageModule,
@@ -24,7 +28,6 @@ const ALLOWED_CMS_PAGES = new Set<CmsPageTarget>([
   'about',
   'shop',
   'farmer-services',
-  'certifications',
   'gallery',
   'media',
 ]);
@@ -34,7 +37,6 @@ const ALLOWED_ROUTES = new Set<PageRoute>([
   'about',
   'shop',
   'farmer-services',
-  'certifications',
   'gallery',
   'media',
   'admin',
@@ -47,6 +49,51 @@ const ALLOWED_LAYOUTS = new Set<CmsModuleLayout>([
 ]);
 
 const ALLOWED_PLACEMENTS = new Set<CmsModulePlacement>(['top', 'bottom']);
+
+export const BUILT_IN_MODULE_LABELS: Record<BuiltInModuleKey, string> = {
+  'home-shop-showcase': 'Homepage · Shop Showcase Module',
+  'home-newsletter': 'Homepage · Newsletter Sign-Up Module',
+  'fs-hero': 'Extension Services · Opening Header Band',
+  'fs-pillars': 'Extension Services · Four Pillars Grid',
+  'fs-pillar-0': 'Extension Services · Pillar #1 Card',
+  'fs-pillar-1': 'Extension Services · Pillar #2 Card',
+  'fs-pillar-2': 'Extension Services · Pillar #3 Card',
+  'fs-pillar-3': 'Extension Services · Pillar #4 Card',
+  'fs-dispatch': 'Extension Services · Field Dispatch Form Box',
+  'shop-intro': 'Shop · Opening Header Banner',
+  'gallery-intro': 'Gallery · Opening Header Banner',
+  'media-intro': 'Media Centre · Opening Header Banner',
+  'media-enquiries': 'Media Centre · Enquiries Callout Box',
+  'about-intro': 'About Us · Opening Cooperative Intro Banner',
+  'about-vision-mission': 'About Us · Vision & Mission Statements',
+};
+
+const ALLOWED_BUILTIN_MODULE_KEYS = new Set<BuiltInModuleKey>(
+  Object.keys(BUILT_IN_MODULE_LABELS) as BuiltInModuleKey[]
+);
+
+export function getBuiltInModuleState(
+  content: Partial<SiteEditableContent> | null | undefined,
+  key: BuiltInModuleKey
+): BuiltInModuleState {
+  const entry = content?.builtInModules?.[key];
+  if (!entry || typeof entry !== 'object') {
+    return { visible: true, deleted: false };
+  }
+  const deleted = entry.deleted === true;
+  return {
+    visible: deleted ? false : entry.visible !== false,
+    deleted,
+  };
+}
+
+export function isBuiltInModuleVisible(
+  content: Partial<SiteEditableContent> | null | undefined,
+  key: BuiltInModuleKey
+): boolean {
+  const state = getBuiltInModuleState(content, key);
+  return state.visible && !state.deleted;
+}
 
 export const COOP_STOCK_IMAGE_LIBRARY: Array<{ label: string; url: string }> = [
   { label: 'General Manager Portrait (Veronica Gichane)', url: ASSET_IMAGES.managerPortrait },
@@ -82,7 +129,90 @@ export function sanitizeCmsImageUrl(value: unknown, fallback = ''): string {
   return fallback;
 }
 
-export function createDefaultSiteContent(): SiteEditableContent {
+export function createDefaultPageSections(): CmsPageSectionsContent {
+  return {
+    farmerServices: {
+      eyebrow: 'Limuru Dairy Cooperative · Beyond Milk',
+      heading: 'Farmer Services',
+      intro:
+        'Every morning harvest is backed by village milk collection centres, cooperative-milled LIMDA dairy rations, field veterinary care, and modern pasteurization—built to uplift returns across 11,850 member households.',
+      pillarsHeading: 'Four Pillars of Member Support',
+      pillarsDescription:
+        'Integrated farm-to-plant services delivered through transparent cooperative check-off accounts and trained field personnel.',
+      pillars: [
+        {
+          eyebrow: 'Collection Centre Level',
+          title: 'Farmers’ Collection Centres',
+          description:
+            'Community collection centres across Limuru and Kiambu where trained clerks weigh, strain, and grade every farmer’s morning milk cleanly and transparently.',
+        },
+        {
+          eyebrow: 'Nutrition',
+          title: 'LIMDA Feeds',
+          description:
+            'High-yield dairy meal, calf pellets, and mineral supplements formulated in-house and supplied on affordable check-off terms to members.',
+        },
+        {
+          eyebrow: 'Field Advisory & Herd Health',
+          title: 'Extension & Veterinary Services',
+          description:
+            'On-farm training in clean milking hygiene and fodder conservation, paired with cooperative veterinary care, AI breeding, vaccinations, and mastitis control.',
+        },
+        {
+          eyebrow: 'Milk Processing',
+          title: 'Milk Processing & Pasteurization',
+          description:
+            'Inside our hygienic stainless-steel processing plant in Limuru, raw milk is clarified, homogenized, and gently pasteurized under strict KEBS and Kenya Dairy Board quality controls.',
+        },
+      ],
+      dispatchEyebrow: 'Cooperative Field Dispatch',
+      dispatchHeading: 'Book Vet Visit, AI Breeding or LIMDA Feeds Delivery',
+      dispatchDescription:
+        'Submit your route and member details below to schedule on-farm veterinary assistance, AI insemination, or check-off dairy meal delivery along your collection route.',
+    },
+    shop: {
+      heading: 'Shop Dairy Products',
+      description:
+        'Order directly from Limuru Dairy Farmers’ Co-operative Society. Free delivery on orders over KES 1,500 across Limuru, Kiambu & Nairobi.',
+    },
+    gallery: {
+      heading: 'Gallery',
+      description:
+        'Documentary scenes from our Limuru highland farms, village farmers’ collection centres, stainless-steel pasteurization lines, leadership engagements, and Ushirika community milestones.',
+    },
+    media: {
+      heading: 'Media Centre',
+      description:
+        'Cooperative announcements, farmer payout milestones, and community highlights from Limuru Dairy Farmers’ Co-operative Society.',
+      enquiriesHeading: 'Media Enquiries',
+      enquiriesDescription:
+        'For press releases, cooperative leadership interviews, and official brand assets, contact our communications desk at Maziwa House.',
+    },
+  };
+}
+
+export function getResolvedPageSections(
+  content?: Partial<SiteEditableContent> | null
+): CmsPageSectionsContent {
+  const def = createDefaultPageSections();
+  const s = content?.sections;
+  if (!s) return def;
+  return {
+    farmerServices: {
+      ...def.farmerServices,
+      ...s.farmerServices,
+      pillars:
+        Array.isArray(s.farmerServices?.pillars) && s.farmerServices.pillars.length === 4
+          ? s.farmerServices.pillars
+          : def.farmerServices.pillars,
+    },
+    shop: { ...def.shop, ...s.shop },
+    gallery: { ...def.gallery, ...s.gallery },
+    media: { ...def.media, ...s.media },
+  };
+}
+
+export function createFactorySiteContent(): SiteEditableContent {
   return {
     version: 1,
     updatedAt: '',
@@ -153,6 +283,7 @@ export function createDefaultSiteContent(): SiteEditableContent {
       emailSecondary: 'info@limurudairy.co.ke',
       websiteLabel: 'www.limurudairy.co.ke',
     },
+    sections: createDefaultPageSections(),
     galleryItems: GALLERY_ITEMS.map((item) => ({
       id: item.id,
       title: item.title,
@@ -178,11 +309,39 @@ export function createDefaultSiteContent(): SiteEditableContent {
   };
 }
 
+export function mergeSiteContentWithOverrides(
+  base: SiteEditableContent,
+  rawOverrides: unknown,
+  actor?: string
+): SiteEditableContent {
+  return sanitizeSiteContentAgainstBase(rawOverrides, base, actor);
+}
+
+export function createDefaultSiteContent(): SiteEditableContent {
+  const factory = createFactorySiteContent();
+  if (
+    siteContentOverrides &&
+    typeof siteContentOverrides === 'object' &&
+    !Array.isArray(siteContentOverrides) &&
+    Object.keys(siteContentOverrides).length > 0
+  ) {
+    return sanitizeSiteContentAgainstBase(siteContentOverrides, factory);
+  }
+  return factory;
+}
+
 export function sanitizeSiteContentInput(
   raw: unknown,
   actor?: string
 ): SiteEditableContent {
-  const defaults = createDefaultSiteContent();
+  return sanitizeSiteContentAgainstBase(raw, createFactorySiteContent(), actor);
+}
+
+function sanitizeSiteContentAgainstBase(
+  raw: unknown,
+  defaults: SiteEditableContent,
+  actor?: string
+): SiteEditableContent {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return defaults;
   }
@@ -376,7 +535,10 @@ export function sanitizeSiteContentInput(
 
   return {
     version: Math.max(1, Math.floor(Number(src.version) || 1)),
-    updatedAt: new Date().toISOString(),
+    updatedAt:
+      !actor && typeof src.updatedAt === 'string' && src.updatedAt.trim()
+        ? sanitizeTextInput(src.updatedAt, 64)
+        : new Date().toISOString(),
     updatedBy: actor ? sanitizeTextInput(actor, 120) : defaults.updatedBy,
     home: {
       farmersLabel: sanitizeTextInput(rawHome.farmersLabel, 60) || defaults.home.farmersLabel,
@@ -452,6 +614,82 @@ export function sanitizeSiteContentInput(
         sanitizeTextInput(rawFooter.emailSecondary, 100) || defaults.footer.emailSecondary,
       websiteLabel: sanitizeTextInput(rawFooter.websiteLabel, 100) || defaults.footer.websiteLabel,
     },
+    sections: (() => {
+      const defSec = defaults.sections!;
+      const rawSec =
+        src.sections && typeof src.sections === 'object'
+          ? (src.sections as Partial<CmsPageSectionsContent>)
+          : {};
+      const rawFs = rawSec.farmerServices;
+      const rawShop = rawSec.shop;
+      const rawGal = rawSec.gallery;
+      const rawMedia = rawSec.media;
+      return {
+        farmerServices: {
+          eyebrow: sanitizeTextInput(rawFs?.eyebrow, 90) || defSec.farmerServices.eyebrow,
+          heading: sanitizeTextInput(rawFs?.heading, 120) || defSec.farmerServices.heading,
+          intro: sanitizeTextInput(rawFs?.intro, 520) || defSec.farmerServices.intro,
+          pillarsHeading:
+            sanitizeTextInput(rawFs?.pillarsHeading, 120) || defSec.farmerServices.pillarsHeading,
+          pillarsDescription:
+            sanitizeTextInput(rawFs?.pillarsDescription, 320) ||
+            defSec.farmerServices.pillarsDescription,
+          pillars: defSec.farmerServices.pillars.map((defPillar, idx) => {
+            const inc = Array.isArray(rawFs?.pillars) ? rawFs?.pillars[idx] : undefined;
+            return {
+              eyebrow: sanitizeTextInput(inc?.eyebrow, 80) || defPillar.eyebrow,
+              title: sanitizeTextInput(inc?.title, 120) || defPillar.title,
+              description: sanitizeTextInput(inc?.description, 420) || defPillar.description,
+            };
+          }),
+          dispatchEyebrow:
+            sanitizeTextInput(rawFs?.dispatchEyebrow, 80) ||
+            defSec.farmerServices.dispatchEyebrow,
+          dispatchHeading:
+            sanitizeTextInput(rawFs?.dispatchHeading, 140) ||
+            defSec.farmerServices.dispatchHeading,
+          dispatchDescription:
+            sanitizeTextInput(rawFs?.dispatchDescription, 420) ||
+            defSec.farmerServices.dispatchDescription,
+        },
+        shop: {
+          heading: sanitizeTextInput(rawShop?.heading, 120) || defSec.shop.heading,
+          description: sanitizeTextInput(rawShop?.description, 360) || defSec.shop.description,
+        },
+        gallery: {
+          heading: sanitizeTextInput(rawGal?.heading, 120) || defSec.gallery.heading,
+          description: sanitizeTextInput(rawGal?.description, 420) || defSec.gallery.description,
+        },
+        media: {
+          heading: sanitizeTextInput(rawMedia?.heading, 120) || defSec.media.heading,
+          description: sanitizeTextInput(rawMedia?.description, 360) || defSec.media.description,
+          enquiriesHeading:
+            sanitizeTextInput(rawMedia?.enquiriesHeading, 120) ||
+            defSec.media.enquiriesHeading,
+          enquiriesDescription:
+            sanitizeTextInput(rawMedia?.enquiriesDescription, 360) ||
+            defSec.media.enquiriesDescription,
+        },
+      };
+    })(),
+    builtInModules: (() => {
+      const rawBuiltIns = src.builtInModules;
+      if (!rawBuiltIns || typeof rawBuiltIns !== 'object' || Array.isArray(rawBuiltIns)) {
+        return defaults.builtInModules;
+      }
+      const next: Partial<Record<BuiltInModuleKey, BuiltInModuleState>> = {};
+      for (const key of ALLOWED_BUILTIN_MODULE_KEYS) {
+        if (!Object.prototype.hasOwnProperty.call(rawBuiltIns, key)) continue;
+        const entry = rawBuiltIns[key];
+        if (!entry || typeof entry !== 'object') continue;
+        const deleted = entry.deleted === true;
+        const visible = deleted ? false : entry.visible !== false;
+        if (deleted || !visible) {
+          next[key] = { visible, deleted };
+        }
+      }
+      return Object.keys(next).length > 0 ? next : undefined;
+    })(),
     galleryItems: nextGallery,
     mediaArticles: nextMedia,
     customModules: nextModules,

@@ -330,11 +330,7 @@ export const ProductStudioVisual = React.memo(function ProductStudioVisual({
   );
 });
 
-export function CooperativeTrustMarksStrip({
-  onSelectCertifications,
-}: {
-  onSelectCertifications?: () => void;
-}) {
+export function CooperativeTrustMarksStrip() {
   const logoUrl = resolveAssetUrl(UPLOADED_ASSETS.logo);
 
   return (
@@ -348,15 +344,6 @@ export function CooperativeTrustMarksStrip({
           <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
             Official Standards, Brands &amp; Farmer Ownership Marks
           </div>
-          {onSelectCertifications && (
-            <button
-              type="button"
-              onClick={onSelectCertifications}
-              className="text-xs font-bold text-[#0a74b5] hover:text-[#0d2433] underline underline-offset-4 cursor-pointer self-start sm:self-auto"
-            >
-              Inspect Laboratory &amp; Regulatory Records →
-            </button>
-          )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
