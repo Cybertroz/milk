@@ -429,13 +429,15 @@ export async function dispatchAutomatedOrderNotifications(
 
   // 3. Automated Email Notification (SMTP)
   if (config.emailConfigured && order.customerEmail) {
+    const emailEnv = options?.env ?? process.env;
     const emailResult =
       trigger === 'confirmed' || trigger === 'payment_paid'
-        ? await sendOrderConfirmationEmail(order)
+        ? await sendOrderConfirmationEmail(order, emailEnv)
         : await sendOrderStatusUpdateEmail(
             order,
             copy.stageLabel,
-            `${copy.stageLabel} for ${order.deliveryZoneLabel || 'Limuru & Kiambu'}.`
+            `${copy.stageLabel} for ${order.deliveryZoneLabel || 'Limuru & Kiambu'}.`,
+            emailEnv
           );
     events.push({
       channel: 'email',

@@ -455,10 +455,14 @@ export function filterAndSortProducts(
   return sorted;
 }
 
-export function getSiblingSizesForProduct(product: Product): Product[] {
-  return PRODUCTS.filter((p) => p.flavour === product.flavour).sort(
-    (a, b) => a.litres - b.litres
-  );
+export function getSiblingSizesForProduct(
+  product: Product,
+  catalogProducts: Product[] = PRODUCTS
+): Product[] {
+  const source = catalogProducts.length > 0 ? catalogProducts : PRODUCTS;
+  return source
+    .filter((p) => p.flavour === product.flavour)
+    .sort((a, b) => a.litres - b.litres);
 }
 
 export const DELIVERY_ZONES: DeliveryZone[] = [
@@ -601,11 +605,13 @@ export function getDeliveryWindowById(windowId?: DeliveryWindowId): DeliveryWind
 
 export function calculateCartSummary(
   cart: CartItem[],
-  deliveryZoneId?: DeliveryZoneId
+  deliveryZoneId?: DeliveryZoneId,
+  catalogProducts: Product[] = PRODUCTS
 ) {
+  const sourceProducts = catalogProducts.length > 0 ? catalogProducts : PRODUCTS;
   const detailedItems = cart
     .map((entry) => {
-      const product = PRODUCTS.find((p) => p.id === entry.productId);
+      const product = sourceProducts.find((p) => p.id === entry.productId);
       if (!product || entry.quantity <= 0) return null;
       return {
         product,
@@ -813,12 +819,14 @@ export const WHOLESALE_PACKS: WholesalePack[] = [
 
 export function calculateWholesaleQuoteEstimate(
   lines: BulkQuoteLineInput[],
-  deliveryZoneId: DeliveryZoneId = 'limuru-tigoni'
+  deliveryZoneId: DeliveryZoneId = 'limuru-tigoni',
+  wholesalePacks: WholesalePack[] = WHOLESALE_PACKS
 ) {
+  const sourcePacks = wholesalePacks.length > 0 ? wholesalePacks : WHOLESALE_PACKS;
   const zone = getDeliveryZoneById(deliveryZoneId);
   const detailedLines = lines
     .map((line) => {
-      const pack = WHOLESALE_PACKS.find((p) => p.id === line.packId);
+      const pack = sourcePacks.find((p) => p.id === line.packId);
       const crates = Math.floor(Number(line.crates) || 0);
       if (!pack || crates <= 0) return null;
       return {
@@ -861,7 +869,8 @@ export function calculateWholesaleQuoteEstimate(
 }
 
 export function validateBulkQuoteRequest(
-  req: Partial<BulkQuoteRequest>
+  req: Partial<BulkQuoteRequest>,
+  wholesalePacks: WholesalePack[] = WHOLESALE_PACKS
 ): Partial<Record<'organizationName' | 'contactName' | 'phone' | 'items', string>> {
   const errors: Partial<
     Record<'organizationName' | 'contactName' | 'phone' | 'items', string>
@@ -879,7 +888,11 @@ export function validateBulkQuoteRequest(
   if (!req.phone || !validateKenyanPhone(req.phone)) {
     errors.phone = 'Enter a valid Kenyan mobile number (e.g. 0713833814).';
   }
-  const estimate = calculateWholesaleQuoteEstimate(req.items ?? []);
+  const estimate = calculateWholesaleQuoteEstimate(
+    req.items ?? [],
+    req.deliveryZoneId ?? 'limuru-tigoni',
+    wholesalePacks
+  );
   if (estimate.totalCrates <= 0) {
     errors.items = 'Select at least 1 wholesale crate or carton.';
   }
@@ -1025,12 +1038,13 @@ export function validateCheckoutForm(
 
 export function buildWhatsAppOrderUrl(
   cart: CartItem[],
-  customer?: Partial<CheckoutFormData>
+  customer?: Partial<CheckoutFormData>,
+  catalogProducts: Product[] = PRODUCTS
 ): string {
   const zone = customer?.deliveryZoneId
     ? getDeliveryZoneById(customer.deliveryZoneId)
     : undefined;
-  const summary = calculateCartSummary(cart, zone?.id);
+  const summary = calculateCartSummary(cart, zone?.id, catalogProducts);
   const lines: string[] = [
     'Hello Limuru Dairy, I would like to place an order:',
     '',
@@ -1130,11 +1144,15 @@ function generateClientSafeOrderSuffix(): string {
 export function createOrderReceipt(
   cart: CartItem[],
   form: CheckoutFormData,
-  options?: { persisted?: boolean; orderNumber?: string }
+  options?: { persisted?: boolean; orderNumber?: string; catalogProducts?: Product[] }
 ): OrderReceipt {
   const zone = getDeliveryZoneById(form.deliveryZoneId);
   const windowOpt = getDeliveryWindowById(form.deliveryWindowId);
-  const summary = calculateCartSummary(cart, form.deliveryZoneId ? zone.id : undefined);
+  const summary = calculateCartSummary(
+    cart,
+    form.deliveryZoneId ? zone.id : undefined,
+    options?.catalogProducts
+  );
   const orderNumber = options?.orderNumber ?? `LDF-${generateClientSafeOrderSuffix()}`;
   const cleanEmail = sanitizeAndValidateEmail(form.email);
   return {

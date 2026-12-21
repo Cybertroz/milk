@@ -326,6 +326,10 @@ export function parseDarajaQueryResponse(body: unknown): ParsedDarajaQueryRespon
 
 let cachedToken: { token: string; expiresAt: number; cacheKey: string } | null = null;
 
+export function clearDarajaTokenCache(): void {
+  cachedToken = null;
+}
+
 /**
  * Obtains a short-lived Daraja OAuth access token from Safaricom's allowlisted host.
  */

@@ -35,6 +35,11 @@ export function resolveSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpCon
 let cachedTransporter: nodemailer.Transporter | null = null;
 let cachedConfigKey = '';
 
+export function clearSmtpTransporterCache(): void {
+  cachedTransporter = null;
+  cachedConfigKey = '';
+}
+
 function getTransporter(config: SmtpConfig): nodemailer.Transporter {
   const key = `${config.host}:${config.port}:${config.secure}:${config.user}`;
   if (cachedTransporter && cachedConfigKey === key) {
@@ -65,9 +70,10 @@ function escapeHtml(raw: string): string {
 export async function sendVerificationOtpEmail(
   toEmail: string,
   code: string,
-  expiresInMinutes: number
+  expiresInMinutes: number,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ sent: boolean; error?: string }> {
-  const config = resolveSmtpConfig();
+  const config = resolveSmtpConfig(env);
   if (!config.configured) {
     return { sent: false };
   }
@@ -111,9 +117,10 @@ export async function sendVerificationOtpEmail(
 }
 
 export async function sendOrderConfirmationEmail(
-  order: OrderReceipt
+  order: OrderReceipt,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ sent: boolean }> {
-  const config = resolveSmtpConfig();
+  const config = resolveSmtpConfig(env);
   if (!config.configured || !order.customerEmail) {
     return { sent: false };
   }
@@ -185,9 +192,10 @@ export async function sendOrderConfirmationEmail(
 export async function sendOrderStatusUpdateEmail(
   order: OrderReceipt,
   stageLabel: string,
-  detailMessage: string
+  detailMessage: string,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ sent: boolean }> {
-  const config = resolveSmtpConfig();
+  const config = resolveSmtpConfig(env);
   if (!config.configured || !order.customerEmail) {
     return { sent: false };
   }
@@ -219,9 +227,10 @@ export async function sendOrderStatusUpdateEmail(
 
 export async function sendQuoteConfirmationEmail(
   toEmail: string,
-  quote: BulkQuoteReceipt
+  quote: BulkQuoteReceipt,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ sent: boolean }> {
-  const config = resolveSmtpConfig();
+  const config = resolveSmtpConfig(env);
   if (!config.configured || !toEmail) {
     return { sent: false };
   }

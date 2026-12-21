@@ -4,6 +4,7 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HomePage } from './components/HomePage';
 import { CustomModulesSection } from './components/CustomModulesSection';
+import { MilkClickRipple } from './components/MilkClickRipple';
 import { SiteContentProvider, useSiteContent } from './context/SiteContentContext';
 import { getResolvedPageSections } from './utils/siteContent';
 import type {
@@ -53,14 +54,14 @@ const UserProfileModal = lazy(() =>
 );
 import {
   FREE_DELIVERY_THRESHOLD_KES,
-  PRODUCTS,
   buildWhatsAppOrderUrl,
   calculateCartSummary,
   getCartQuantityMap,
 } from './utils/catalog';
+import { getVisibleProducts } from './utils/siteContent';
 import { getStoredOrderHistory, SEED_PAST_ORDERS } from './utils/orderStorage';
 import { loadDeliveryPrefs, saveDeliveryPrefs } from './utils/deliveryPrefs';
-import { MAX_ITEM_QUANTITY, sanitizeCartItemsClient } from './utils/security';
+import { MAX_ITEM_QUANTITY } from './utils/security';
 import {
   buildBrowserUrl,
   buildHashUrl,
@@ -70,8 +71,6 @@ import {
 import { buildApiHeaders, getRuntimeConfig, resolveApiUrl, resolveAssetUrl } from './utils/wpConfig';
 
 const SEED_ORDER_NUMS = new Set(SEED_PAST_ORDERS.map((o) => o.orderNumber));
-
-const ALLOWED_PRODUCT_IDS = new Set(PRODUCTS.map((p) => p.id));
 
 const CART_STORAGE_KEY = 'limuru_dairy_cart_v1';
 
@@ -87,8 +86,23 @@ interface FlyingToken {
 function DocumentTitleSync({ activePage }: { activePage: PageRoute }) {
   const { siteContent } = useSiteContent();
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.title = getPageMetadata(activePage, getResolvedPageSections(siteContent)).title;
+    if (typeof document === 'undefined') return;
+    const meta = getPageMetadata(activePage, getResolvedPageSections(siteContent));
+    document.title = meta.title;
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.setAttribute('content', content);
+    };
+    setMeta('meta[name="description"]', meta.description);
+    setMeta('meta[property="og:title"]', meta.title);
+    setMeta('meta[property="og:description"]', meta.description);
+    setMeta('meta[name="twitter:title"]', meta.title);
+    setMeta('meta[name="twitter:description"]', meta.description);
+    if (activePage !== 'admin' && typeof window !== 'undefined') {
+      const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+      setMeta('meta[property="og:url"]', canonicalUrl);
+      const canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+      if (canonicalLink) canonicalLink.setAttribute('href', canonicalUrl);
     }
   }, [activePage, siteContent]);
   return null;
@@ -191,7 +205,9 @@ function RouteRevealBoundary({
   );
 }
 
-export default function App() {
+function AppContent() {
+  const { siteContent } = useSiteContent();
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
   const initialRoute = (() => {
     const wpPage = getRuntimeConfig().initialPage;
     if (typeof window !== 'undefined') {
@@ -223,7 +239,20 @@ export default function App() {
       const saved = window.localStorage.getItem(CART_STORAGE_KEY);
       if (!saved) return [];
       const parsed = JSON.parse(saved);
-      return sanitizeCartItemsClient(parsed, ALLOWED_PRODUCT_IDS);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (entry): entry is CartItem =>
+            Boolean(entry) &&
+            typeof entry.productId === 'string' &&
+            entry.productId.trim().length > 0 &&
+            Number.isFinite(Number(entry.quantity)) &&
+            Number(entry.quantity) > 0
+        )
+        .map((entry) => ({
+          productId: entry.productId.trim(),
+          quantity: Math.min(MAX_ITEM_QUANTITY, Math.floor(Number(entry.quantity))),
+        }));
     } catch {
       return [];
     }
@@ -620,7 +649,10 @@ export default function App() {
   }, []);
 
   const cartQuantities = useMemo(() => getCartQuantityMap(cart), [cart]);
-  const cartSummary = useMemo(() => calculateCartSummary(cart), [cart]);
+  const cartSummary = useMemo(
+    () => calculateCartSummary(cart, undefined, liveProducts),
+    [cart, liveProducts]
+  );
   const { itemCount } = cartSummary;
 
   const openCart = useCallback(() => {
@@ -662,7 +694,7 @@ export default function App() {
   }, []);
 
   return (
-    <SiteContentProvider>
+    <>
     <DocumentTitleSync activePage={activePage} />
     <div
       ref={appRootRef}
@@ -844,7 +876,7 @@ export default function App() {
             onOrdersCleared={() => setOrderHistoryCount(0)}
             onReorder={(items) => {
               for (const item of items) {
-                const product = PRODUCTS.find((p) => p.id === item.productId);
+                const product = liveProducts.find((p) => p.id === item.productId);
                 if (product) {
                   handleAddToCart(product, null, item.quantity);
                 }
@@ -879,10 +911,14 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <a
-              href={buildWhatsAppOrderUrl(cart, {
-                deliveryZoneId: preferredZoneId,
-                deliveryWindowId: preferredWindowId,
-              })}
+              href={buildWhatsAppOrderUrl(
+                cart,
+                {
+                  deliveryZoneId: preferredZoneId,
+                  deliveryWindowId: preferredWindowId,
+                },
+                liveProducts
+              )}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Send basket directly on WhatsApp"
@@ -923,10 +959,14 @@ export default function App() {
           <a
             href={
               itemCount > 0
-                ? buildWhatsAppOrderUrl(cart, {
-                    deliveryZoneId: preferredZoneId,
-                    deliveryWindowId: preferredWindowId,
-                  })
+                ? buildWhatsAppOrderUrl(
+                    cart,
+                    {
+                      deliveryZoneId: preferredZoneId,
+                      deliveryWindowId: preferredWindowId,
+                    },
+                    liveProducts
+                  )
                 : 'https://wa.me/254713833814'
             }
             target="_blank"
@@ -1007,7 +1047,18 @@ export default function App() {
           }
         />
       ))}
+
+      {/* Global interactive pointer milk splash overlay */}
+      <MilkClickRipple />
     </div>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <SiteContentProvider>
+      <AppContent />
     </SiteContentProvider>
   );
 }

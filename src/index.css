@@ -553,6 +553,118 @@ body {
   animation: milkFlowIn 1.15s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Continuous real-photo milk splash & flowing liquid motion */
+@keyframes milkSplashLive {
+  0% {
+    transform: translate3d(0, 4px, 0) scale(1.06) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(-10px, -6px, 0) scale(1.1) rotate(-0.6deg);
+  }
+  66% {
+    transform: translate3d(6px, -2px, 0) scale(1.08) rotate(0.45deg);
+  }
+  100% {
+    transform: translate3d(0, 4px, 0) scale(1.06) rotate(0deg);
+  }
+}
+
+@keyframes milkFlowLive {
+  0% {
+    transform: translate3d(-2.2%, 3px, 0) scale(1.09);
+  }
+  50% {
+    transform: translate3d(2.2%, -6px, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-2.2%, 3px, 0) scale(1.09);
+  }
+}
+
+@keyframes milkRibbonDrift {
+  0% {
+    transform: translate3d(-2.4%, 3px, 0) scale(1.07);
+  }
+  50% {
+    transform: translate3d(2.4%, -5px, 0) scale(1.11);
+  }
+  100% {
+    transform: translate3d(-2.4%, 3px, 0) scale(1.07);
+  }
+}
+
+@keyframes milkLiquidSheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.22;
+  }
+  55% {
+    opacity: 0.08;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes milkDropDrift {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--drop-x, -26px), var(--drop-y, -48px), 0) scale(1.08);
+    opacity: 0;
+  }
+}
+
+.animate-milk-splash-live {
+  animation: milkSplashLive 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-milk-flow-live {
+  animation: milkFlowLive 10s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-milk-ribbon-drift {
+  animation: milkRibbonDrift 9.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-milk-sheen {
+  animation: milkLiquidSheen 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-milk-drop-drift {
+  animation: milkDropDrift var(--drop-dur, 4.8s) cubic-bezier(0.25, 0.6, 0.35, 1) infinite;
+  animation-delay: var(--drop-delay, 0s);
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-milk-splash-live,
+  .animate-milk-flow-live,
+  .animate-milk-ribbon-drift,
+  .animate-milk-sheen,
+  .animate-milk-drop-drift,
+  .milk-flow-wave-track,
+  .milk-flow-wave-track-slow {
+    animation: none !important;
+  }
+}
+
 /* Rising bubbles */
 @keyframes bubbleRise {
   0% {

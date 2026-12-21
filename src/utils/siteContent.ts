@@ -18,9 +18,15 @@ import type {
   CmsPageTarget,
   CmsUploadedImage,
   CustomPageModule,
+  DairyBundle,
+  FlavourKey,
   PageRoute,
+  Product,
   SiteEditableContent,
+  SizeLabel,
+  WholesalePack,
 } from '../types/dairy.ts';
+import { HOME_BUNDLES, PRODUCTS, WHOLESALE_PACKS } from './catalog.ts';
 import { sanitizeTextInput } from './security.ts';
 
 const ALLOWED_CMS_PAGES = new Set<CmsPageTarget>([
@@ -49,6 +55,113 @@ const ALLOWED_LAYOUTS = new Set<CmsModuleLayout>([
 ]);
 
 const ALLOWED_PLACEMENTS = new Set<CmsModulePlacement>(['top', 'bottom']);
+
+const ALLOWED_FLAVOURS = new Set<Exclude<FlavourKey, 'all'>>([
+  'strawberry',
+  'vanilla',
+  'lemon-biscuit',
+  'passion',
+  'long-life-milk',
+  'lala-plain',
+]);
+
+const ALLOWED_SIZES = new Set<SizeLabel>([
+  '100ml',
+  '150ml',
+  '250ml',
+  '500ml',
+  '1L',
+  '2L',
+  '3L',
+  '5L',
+]);
+
+const ALLOWED_BRANDS = new Set<Product['brand']>(['Relish', 'Limuru Fresh']);
+
+const FLAVOUR_DEFAULT_LABELS: Record<Exclude<FlavourKey, 'all'>, string> = {
+  strawberry: 'Strawberry',
+  vanilla: 'Vanilla',
+  'lemon-biscuit': 'Lemon Biscuit',
+  passion: 'Passion',
+  'long-life-milk': 'Long Life Milk',
+  'lala-plain': 'Lala Plain',
+};
+
+const SIZE_DEFAULT_LITRES: Record<SizeLabel, number> = {
+  '100ml': 0.1,
+  '150ml': 0.15,
+  '250ml': 0.25,
+  '500ml': 0.5,
+  '1L': 1,
+  '2L': 2,
+  '3L': 3,
+  '5L': 5,
+};
+
+export function getResolvedProducts(
+  content?: Partial<SiteEditableContent> | null
+): Product[] {
+  const deletedSet = new Set(
+    Array.isArray(content?.deletedProductIds) ? content!.deletedProductIds : []
+  );
+  if (Array.isArray(content?.products)) {
+    return content!.products.filter((p) => p && !p.deleted && !deletedSet.has(p.id));
+  }
+  return PRODUCTS.filter((p) => !deletedSet.has(p.id));
+}
+
+export function getVisibleProducts(
+  content?: Partial<SiteEditableContent> | null
+): Product[] {
+  return getResolvedProducts(content).filter((p) => p.visible !== false);
+}
+
+export function getVisibleShowcaseProducts(
+  content?: Partial<SiteEditableContent> | null
+): Product[] {
+  const visible = getVisibleProducts(content);
+  const flagged = visible
+    .filter((p) => p.showcaseOrder !== undefined && Number.isFinite(Number(p.showcaseOrder)))
+    .sort((a, b) => (a.showcaseOrder ?? 0) - (b.showcaseOrder ?? 0));
+  if (flagged.length > 0) return flagged;
+  return visible.slice(0, 5);
+}
+
+export function getResolvedWholesalePacks(
+  content?: Partial<SiteEditableContent> | null
+): WholesalePack[] {
+  const deletedSet = new Set(
+    Array.isArray(content?.deletedWholesalePackIds) ? content!.deletedWholesalePackIds : []
+  );
+  if (Array.isArray(content?.wholesalePacks)) {
+    return content!.wholesalePacks.filter((p) => p && !p.deleted && !deletedSet.has(p.id));
+  }
+  return WHOLESALE_PACKS.filter((p) => !deletedSet.has(p.id));
+}
+
+export function getVisibleWholesalePacks(
+  content?: Partial<SiteEditableContent> | null
+): WholesalePack[] {
+  return getResolvedWholesalePacks(content).filter((p) => p.visible !== false);
+}
+
+export function getResolvedBundles(
+  content?: Partial<SiteEditableContent> | null
+): DairyBundle[] {
+  const deletedSet = new Set(
+    Array.isArray(content?.deletedBundleIds) ? content!.deletedBundleIds : []
+  );
+  if (Array.isArray(content?.bundles)) {
+    return content!.bundles.filter((b) => b && !b.deleted && !deletedSet.has(b.id));
+  }
+  return HOME_BUNDLES.filter((b) => !deletedSet.has(b.id));
+}
+
+export function getVisibleBundles(
+  content?: Partial<SiteEditableContent> | null
+): DairyBundle[] {
+  return getResolvedBundles(content).filter((b) => b.visible !== false);
+}
 
 export const BUILT_IN_MODULE_LABELS: Record<BuiltInModuleKey, string> = {
   'home-shop-showcase': 'Homepage · Shop Showcase Module',
@@ -293,6 +406,7 @@ export function createFactorySiteContent(): SiteEditableContent {
       visible: true,
       isCustom: false,
     })),
+    deletedGalleryIds: [],
     mediaArticles: MEDIA_ARTICLES.map((item) => ({
       id: item.id,
       date: item.date,
@@ -304,6 +418,27 @@ export function createFactorySiteContent(): SiteEditableContent {
       visible: true,
       isCustom: false,
     })),
+    deletedMediaIds: [],
+    products: PRODUCTS.map((item) => ({
+      ...item,
+      visible: true,
+      inStock: true,
+      isCustom: false,
+    })),
+    deletedProductIds: [],
+    wholesalePacks: WHOLESALE_PACKS.map((item) => ({
+      ...item,
+      visible: true,
+      isCustom: false,
+    })),
+    deletedWholesalePackIds: [],
+    bundles: HOME_BUNDLES.map((item) => ({
+      ...item,
+      items: item.items.map((it) => ({ ...it })),
+      visible: true,
+      isCustom: false,
+    })),
+    deletedBundleIds: [],
     customModules: [],
     uploadedImages: [],
   };
@@ -353,11 +488,13 @@ function sanitizeSiteContentAgainstBase(
   const farmersTargetNum = Number(rawHome.farmersTarget);
   const sanitizedTrustItems = defaults.home.trustItems.map((defItem, idx) => {
     const incoming = Array.isArray(rawHome.trustItems) ? rawHome.trustItems[idx] : undefined;
+    const deleted = incoming?.deleted === true;
+    const visible = deleted ? false : incoming?.visible !== false;
     return {
-      title:
-        sanitizeTextInput(incoming?.title, 100) || defItem.title,
-      body:
-        sanitizeTextInput(incoming?.body, 220) || defItem.body,
+      title: sanitizeTextInput(incoming?.title, 100) || defItem.title,
+      body: sanitizeTextInput(incoming?.body, 220) || defItem.body,
+      visible,
+      ...(deleted ? { deleted: true } : {}),
     };
   });
 
@@ -404,27 +541,54 @@ function sanitizeSiteContentAgainstBase(
     };
   };
 
-  let nextGallery = defaults.galleryItems;
-  if (Array.isArray(src.galleryItems) && src.galleryItems.length > 0) {
+  const sanitizeIdList = (input: unknown, max = 160): string[] => {
+    if (!Array.isArray(input)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const rawId of input.slice(0, max)) {
+      const clean = sanitizeTextInput(rawId, 64);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+    return out;
+  };
+
+  const deletedGallerySet = new Set<string>(sanitizeIdList(src.deletedGalleryIds, 160));
+  const defaultGalleryIdSet = new Set(defaults.galleryItems.map((g) => g.id));
+
+  let nextGallery = defaults.galleryItems.filter((item) => !deletedGallerySet.has(item.id));
+  if (Array.isArray(src.galleryItems)) {
     const incomingById = new Map<string, Partial<CmsGalleryItem>>();
     const customEntries: CmsGalleryItem[] = [];
     for (const rawItem of src.galleryItems.slice(0, 120)) {
       if (!rawItem || typeof rawItem !== 'object') continue;
       const itemId = sanitizeTextInput(rawItem.id, 64);
       if (!itemId) continue;
+      if (rawItem.deleted === true) {
+        if (defaultGalleryIdSet.has(itemId)) {
+          deletedGallerySet.add(itemId);
+        }
+        continue;
+      }
       if (rawItem.isCustom) {
+        if (deletedGallerySet.has(itemId)) continue;
         const cleanCustom = sanitizeGalleryItem({ ...rawItem, isCustom: true });
         if (cleanCustom) customEntries.push(cleanCustom);
       } else {
         incomingById.set(itemId, rawItem);
       }
     }
-    const mergedBuiltIns = defaults.galleryItems.map((defItem) => {
-      const override = incomingById.get(defItem.id);
-      return (override && sanitizeGalleryItem(override, defItem)) || defItem;
-    });
+    const mergedBuiltIns = defaults.galleryItems
+      .filter((defItem) => !deletedGallerySet.has(defItem.id))
+      .map((defItem) => {
+        const override = incomingById.get(defItem.id);
+        return (override && sanitizeGalleryItem(override, defItem)) || defItem;
+      });
     nextGallery = [...customEntries, ...mergedBuiltIns];
   }
+  const nextDeletedGalleryIds = [...deletedGallerySet].filter((id) => defaultGalleryIdSet.has(id));
 
   const sanitizeMediaArticle = (
     item: Partial<CmsMediaArticle>,
@@ -455,27 +619,334 @@ function sanitizeSiteContentAgainstBase(
     };
   };
 
-  let nextMedia = defaults.mediaArticles;
-  if (Array.isArray(src.mediaArticles) && src.mediaArticles.length > 0) {
+  const deletedMediaSet = new Set<string>(sanitizeIdList(src.deletedMediaIds, 100));
+  const defaultMediaIdSet = new Set(defaults.mediaArticles.map((m) => m.id));
+
+  let nextMedia = defaults.mediaArticles.filter((item) => !deletedMediaSet.has(item.id));
+  if (Array.isArray(src.mediaArticles)) {
     const incomingById = new Map<string, Partial<CmsMediaArticle>>();
     const customArticles: CmsMediaArticle[] = [];
-    for (const rawItem of src.mediaArticles.slice(0, 40)) {
+    for (const rawItem of src.mediaArticles.slice(0, 60)) {
       if (!rawItem || typeof rawItem !== 'object') continue;
       const itemId = sanitizeTextInput(rawItem.id, 64);
       if (!itemId) continue;
+      if (rawItem.deleted === true) {
+        if (defaultMediaIdSet.has(itemId)) {
+          deletedMediaSet.add(itemId);
+        }
+        continue;
+      }
       if (rawItem.isCustom) {
+        if (deletedMediaSet.has(itemId)) continue;
         const cleanCustom = sanitizeMediaArticle({ ...rawItem, isCustom: true });
         if (cleanCustom) customArticles.push(cleanCustom);
       } else {
         incomingById.set(itemId, rawItem);
       }
     }
-    const mergedBuiltIns = defaults.mediaArticles.map((defItem) => {
-      const override = incomingById.get(defItem.id);
-      return (override && sanitizeMediaArticle(override, defItem)) || defItem;
-    });
+    const mergedBuiltIns = defaults.mediaArticles
+      .filter((defItem) => !deletedMediaSet.has(defItem.id))
+      .map((defItem) => {
+        const override = incomingById.get(defItem.id);
+        return (override && sanitizeMediaArticle(override, defItem)) || defItem;
+      });
     nextMedia = [...customArticles, ...mergedBuiltIns];
   }
+  const nextDeletedMediaIds = [...deletedMediaSet].filter((id) => defaultMediaIdSet.has(id));
+
+  const sanitizeProductItem = (
+    item: Partial<Product>,
+    fallback?: Product
+  ): Product | null => {
+    const rawId = sanitizeTextInput(item.id, 64) || fallback?.id || '';
+    const id = rawId.toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    const name = sanitizeTextInput(item.name, 120) || fallback?.name || '';
+    const image = sanitizeCmsImageUrl(item.image, fallback?.image || '');
+    const priceNum = Number(item.priceKes);
+    const priceKes =
+      Number.isFinite(priceNum) && priceNum >= 1 && priceNum <= 100000
+        ? Math.round(priceNum)
+        : fallback?.priceKes ?? 0;
+    if (!id || !name || !image || priceKes < 1) return null;
+
+    const brand = ALLOWED_BRANDS.has(item.brand as Product['brand'])
+      ? (item.brand as Product['brand'])
+      : fallback?.brand ?? 'Relish';
+    const flavour = ALLOWED_FLAVOURS.has(item.flavour as Exclude<FlavourKey, 'all'>)
+      ? (item.flavour as Exclude<FlavourKey, 'all'>)
+      : fallback?.flavour ?? 'vanilla';
+    const size = ALLOWED_SIZES.has(item.size as SizeLabel)
+      ? (item.size as SizeLabel)
+      : fallback?.size ?? '500ml';
+    const litresNum = Number(item.litres);
+    const litres =
+      Number.isFinite(litresNum) && litresNum > 0 && litresNum <= 100
+        ? Math.round(litresNum * 100) / 100
+        : fallback?.litres ?? SIZE_DEFAULT_LITRES[size] ?? 0.5;
+    const showcaseOrderNum = Number(item.showcaseOrder);
+    const showcaseOrder =
+      item.showcaseOrder !== undefined &&
+      item.showcaseOrder !== null &&
+      Number.isFinite(showcaseOrderNum) &&
+      showcaseOrderNum >= 1 &&
+      showcaseOrderNum <= 99
+        ? Math.round(showcaseOrderNum)
+        : fallback?.showcaseOrder;
+    const rawGlow = typeof item.glowColor === 'string' ? item.glowColor.trim() : '';
+    const glowColor =
+      /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/.test(rawGlow) ||
+      /^#[0-9a-fA-F]{3,8}$/.test(rawGlow)
+        ? rawGlow
+        : fallback?.glowColor;
+
+    return {
+      id,
+      name,
+      brand,
+      flavour,
+      flavourLabel:
+        sanitizeTextInput(item.flavourLabel, 40) ||
+        fallback?.flavourLabel ||
+        FLAVOUR_DEFAULT_LABELS[flavour],
+      size,
+      litres,
+      priceKes,
+      image,
+      description:
+        sanitizeTextInput(item.description, 320) ||
+        fallback?.description ||
+        'Fresh highland dairy from Limuru Dairy Farmers’ Co-operative Society.',
+      ...(showcaseOrder !== undefined ? { showcaseOrder } : {}),
+      ...(glowColor ? { glowColor } : {}),
+      visible: item.visible !== false,
+      inStock: item.inStock !== false,
+      isCustom: Boolean(item.isCustom ?? fallback?.isCustom),
+    };
+  };
+
+  const defaultProductsList = defaults.products ?? PRODUCTS.map((p) => ({ ...p, visible: true, isCustom: false }));
+  const defaultProductIdSet = new Set(defaultProductsList.map((p) => p.id));
+  const deletedProductSet = new Set<string>(sanitizeIdList(src.deletedProductIds, 120));
+
+  let nextProducts = defaultProductsList.filter((item) => !deletedProductSet.has(item.id));
+  if (Array.isArray(src.products)) {
+    const incomingById = new Map<string, Partial<Product>>();
+    const customProducts: Product[] = [];
+    const seenCustomIds = new Set<string>();
+    for (const rawItem of src.products.slice(0, 120)) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const itemId = sanitizeTextInput(rawItem.id, 64).toLowerCase().replace(/[^a-z0-9-_]/g, '');
+      if (!itemId) continue;
+      if (rawItem.deleted === true) {
+        if (defaultProductIdSet.has(itemId)) {
+          deletedProductSet.add(itemId);
+        }
+        continue;
+      }
+      if (rawItem.isCustom || !defaultProductIdSet.has(itemId)) {
+        if (deletedProductSet.has(itemId) || seenCustomIds.has(itemId)) continue;
+        const cleanCustom = sanitizeProductItem({ ...rawItem, id: itemId, isCustom: true });
+        if (cleanCustom) {
+          seenCustomIds.add(itemId);
+          customProducts.push(cleanCustom);
+        }
+      } else {
+        incomingById.set(itemId, rawItem);
+      }
+    }
+    const mergedBuiltIns = defaultProductsList
+      .filter((defItem) => !deletedProductSet.has(defItem.id))
+      .map((defItem) => {
+        const override = incomingById.get(defItem.id);
+        return (override && sanitizeProductItem(override, defItem)) || defItem;
+      });
+    nextProducts = [...customProducts, ...mergedBuiltIns];
+  }
+  const nextDeletedProductIds = [...deletedProductSet].filter((id) =>
+    defaultProductIdSet.has(id)
+  );
+
+  // Wholesale Packs sanitization
+  const sanitizeWholesalePackItem = (
+    item: Partial<WholesalePack>,
+    fallback?: WholesalePack
+  ): WholesalePack | null => {
+    const rawId = sanitizeTextInput(item.id, 64) || fallback?.id || '';
+    const id = rawId.toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    const name = sanitizeTextInput(item.name, 120) || fallback?.name || '';
+    const packLabel = sanitizeTextInput(item.packLabel, 100) || fallback?.packLabel || 'Wholesale Crate';
+    const image = sanitizeCmsImageUrl(item.image, fallback?.image || '');
+    const unitsNum = Number(item.unitsPerCrate);
+    const unitsPerCrate =
+      Number.isFinite(unitsNum) && unitsNum >= 1 && unitsNum <= 500
+        ? Math.round(unitsNum)
+        : fallback?.unitsPerCrate ?? 12;
+    const retailNum = Number(item.retailTotalKes);
+    const retailTotalKes =
+      Number.isFinite(retailNum) && retailNum >= 1 && retailNum <= 500000
+        ? Math.round(retailNum)
+        : fallback?.retailTotalKes ?? 0;
+    const wholesaleNum = Number(item.wholesalePriceKes);
+    const wholesalePriceKes =
+      Number.isFinite(wholesaleNum) && wholesaleNum >= 1 && wholesaleNum <= 500000
+        ? Math.round(wholesaleNum)
+        : fallback?.wholesalePriceKes ?? 0;
+    const minNum = Number(item.minCrates);
+    const minCrates =
+      Number.isFinite(minNum) && minNum >= 1 && minNum <= 100
+        ? Math.round(minNum)
+        : fallback?.minCrates ?? 1;
+    if (!id || !name || !image || wholesalePriceKes < 1) return null;
+    const safeRetail = Math.max(retailTotalKes, wholesalePriceKes);
+    const savingsKes = Math.max(0, safeRetail - wholesalePriceKes);
+    const savingsPct = safeRetail > 0 ? Math.round((savingsKes / safeRetail) * 100) : 0;
+    const brand = ALLOWED_BRANDS.has(item.brand as WholesalePack['brand'])
+      ? (item.brand as WholesalePack['brand'])
+      : fallback?.brand ?? 'Relish';
+    const productId =
+      sanitizeTextInput(item.productId, 64).toLowerCase().replace(/[^a-z0-9-_]/g, '') ||
+      fallback?.productId ||
+      'long-life-milk-500ml';
+    return {
+      id,
+      productId,
+      name,
+      packLabel,
+      unitsPerCrate,
+      retailTotalKes: safeRetail,
+      wholesalePriceKes,
+      savingsKes,
+      savingsPct,
+      minCrates,
+      image,
+      brand,
+      visible: item.visible !== false,
+      isCustom: Boolean(item.isCustom ?? fallback?.isCustom),
+    };
+  };
+
+  const defaultWholesaleList =
+    defaults.wholesalePacks ?? WHOLESALE_PACKS.map((p) => ({ ...p, visible: true, isCustom: false }));
+  const defaultWholesaleIdSet = new Set(defaultWholesaleList.map((p) => p.id));
+  const deletedWholesaleSet = new Set<string>(sanitizeIdList(src.deletedWholesalePackIds, 80));
+
+  let nextWholesalePacks = defaultWholesaleList.filter((item) => !deletedWholesaleSet.has(item.id));
+  if (Array.isArray(src.wholesalePacks)) {
+    const incomingById = new Map<string, Partial<WholesalePack>>();
+    const customPacks: WholesalePack[] = [];
+    const seenCustomIds = new Set<string>();
+    for (const rawItem of src.wholesalePacks.slice(0, 80)) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const itemId = sanitizeTextInput(rawItem.id, 64).toLowerCase().replace(/[^a-z0-9-_]/g, '');
+      if (!itemId) continue;
+      if (rawItem.deleted === true) {
+        if (defaultWholesaleIdSet.has(itemId)) deletedWholesaleSet.add(itemId);
+        continue;
+      }
+      if (rawItem.isCustom || !defaultWholesaleIdSet.has(itemId)) {
+        if (deletedWholesaleSet.has(itemId) || seenCustomIds.has(itemId)) continue;
+        const cleanCustom = sanitizeWholesalePackItem({ ...rawItem, id: itemId, isCustom: true });
+        if (cleanCustom) {
+          seenCustomIds.add(itemId);
+          customPacks.push(cleanCustom);
+        }
+      } else {
+        incomingById.set(itemId, rawItem);
+      }
+    }
+    const mergedBuiltIns = defaultWholesaleList
+      .filter((defItem) => !deletedWholesaleSet.has(defItem.id))
+      .map((defItem) => {
+        const override = incomingById.get(defItem.id);
+        return (override && sanitizeWholesalePackItem(override, defItem)) || defItem;
+      });
+    nextWholesalePacks = [...customPacks, ...mergedBuiltIns];
+  }
+  const nextDeletedWholesalePackIds = [...deletedWholesaleSet].filter((id) =>
+    defaultWholesaleIdSet.has(id)
+  );
+
+  // Bundles sanitization
+  const sanitizeBundleItem = (
+    item: Partial<DairyBundle>,
+    fallback?: DairyBundle
+  ): DairyBundle | null => {
+    const rawId = sanitizeTextInput(item.id, 64) || fallback?.id || '';
+    const id = rawId.toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    const title = sanitizeTextInput(item.title, 120) || fallback?.title || '';
+    const image = sanitizeCmsImageUrl(item.image, fallback?.image || '');
+    const totalNum = Number(item.totalKes);
+    const totalKes =
+      Number.isFinite(totalNum) && totalNum >= 1 && totalNum <= 500000
+        ? Math.round(totalNum)
+        : fallback?.totalKes ?? 0;
+    if (!id || !title || !image || totalKes < 1) return null;
+    const rawItems = Array.isArray(item.items) ? item.items : fallback?.items ?? [];
+    const items = rawItems
+      .slice(0, 20)
+      .map((entry) => {
+        const pid = sanitizeTextInput(entry?.productId, 64).toLowerCase().replace(/[^a-z0-9-_]/g, '');
+        const qty = Math.floor(Number(entry?.quantity) || 0);
+        if (!pid || qty <= 0 || qty > 500) return null;
+        return { productId: pid, quantity: qty };
+      })
+      .filter((e): e is { productId: string; quantity: number } => e !== null);
+    return {
+      id,
+      title,
+      subtitle: sanitizeTextInput(item.subtitle, 180) || fallback?.subtitle || '',
+      badge: sanitizeTextInput(item.badge, 80) || fallback?.badge || 'Value Bundle',
+      contentsSummary:
+        sanitizeTextInput(item.contentsSummary, 320) || fallback?.contentsSummary || '',
+      items,
+      totalKes,
+      ...(item.frequencyLabel || fallback?.frequencyLabel
+        ? { frequencyLabel: sanitizeTextInput(item.frequencyLabel, 120) || fallback?.frequencyLabel }
+        : {}),
+      image,
+      visible: item.visible !== false,
+      isCustom: Boolean(item.isCustom ?? fallback?.isCustom),
+    };
+  };
+
+  const defaultBundleList =
+    defaults.bundles ?? HOME_BUNDLES.map((b) => ({ ...b, visible: true, isCustom: false }));
+  const defaultBundleIdSet = new Set(defaultBundleList.map((b) => b.id));
+  const deletedBundleSet = new Set<string>(sanitizeIdList(src.deletedBundleIds, 60));
+
+  let nextBundles = defaultBundleList.filter((item) => !deletedBundleSet.has(item.id));
+  if (Array.isArray(src.bundles)) {
+    const incomingById = new Map<string, Partial<DairyBundle>>();
+    const customBundles: DairyBundle[] = [];
+    const seenCustomIds = new Set<string>();
+    for (const rawItem of src.bundles.slice(0, 60)) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const itemId = sanitizeTextInput(rawItem.id, 64).toLowerCase().replace(/[^a-z0-9-_]/g, '');
+      if (!itemId) continue;
+      if (rawItem.deleted === true) {
+        if (defaultBundleIdSet.has(itemId)) deletedBundleSet.add(itemId);
+        continue;
+      }
+      if (rawItem.isCustom || !defaultBundleIdSet.has(itemId)) {
+        if (deletedBundleSet.has(itemId) || seenCustomIds.has(itemId)) continue;
+        const cleanCustom = sanitizeBundleItem({ ...rawItem, id: itemId, isCustom: true });
+        if (cleanCustom) {
+          seenCustomIds.add(itemId);
+          customBundles.push(cleanCustom);
+        }
+      } else {
+        incomingById.set(itemId, rawItem);
+      }
+    }
+    const mergedBuiltIns = defaultBundleList
+      .filter((defItem) => !deletedBundleSet.has(defItem.id))
+      .map((defItem) => {
+        const override = incomingById.get(defItem.id);
+        return (override && sanitizeBundleItem(override, defItem)) || defItem;
+      });
+    nextBundles = [...customBundles, ...mergedBuiltIns];
+  }
+  const nextDeletedBundleIds = [...deletedBundleSet].filter((id) => defaultBundleIdSet.has(id));
 
   const nextModules: CustomPageModule[] = [];
   if (Array.isArray(src.customModules)) {
@@ -691,7 +1162,15 @@ function sanitizeSiteContentAgainstBase(
       return Object.keys(next).length > 0 ? next : undefined;
     })(),
     galleryItems: nextGallery,
+    deletedGalleryIds: nextDeletedGalleryIds,
     mediaArticles: nextMedia,
+    deletedMediaIds: nextDeletedMediaIds,
+    products: nextProducts,
+    deletedProductIds: nextDeletedProductIds,
+    wholesalePacks: nextWholesalePacks,
+    deletedWholesalePackIds: nextDeletedWholesalePackIds,
+    bundles: nextBundles,
+    deletedBundleIds: nextDeletedBundleIds,
     customModules: nextModules,
     uploadedImages: nextUploads,
   };

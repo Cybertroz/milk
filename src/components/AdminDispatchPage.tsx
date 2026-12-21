@@ -1,18 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Boxes,
   Check,
   CheckCircle2,
   CloudUpload,
   Copy,
+  Download,
   Edit3,
   Eye,
   EyeOff,
   FileText,
+  History,
   Image as ImageIcon,
   KeyRound,
   Layers,
   Lock,
   Newspaper,
+  Package,
+  Plus,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -32,9 +37,12 @@ import type {
   CmsMediaArticle,
   ContactInquiryRecord,
   FarmerServiceRequestRecord,
+  FlavourKey,
   OrderReceipt,
   PageRoute,
+  Product,
   SiteEditableContent,
+  SizeLabel,
 } from '../types/dairy';
 import {
   auth,
@@ -43,12 +51,22 @@ import {
   subscribeAllOrdersForAdminFromFirestore,
   updateOrderDispatchStatusInFirestore,
 } from '../lib/firebase';
+import { GALLERY_ITEMS, MEDIA_ARTICLES } from '../content/dairyContent';
 import { useSiteContent } from '../context/SiteContentContext';
-import { COOP_STOCK_IMAGE_LIBRARY, getBuiltInModuleState } from '../utils/siteContent';
+import { PRODUCTS } from '../utils/catalog';
+import {
+  COOP_STOCK_IMAGE_LIBRARY,
+  getBuiltInModuleState,
+  getResolvedProducts,
+} from '../utils/siteContent';
 import { buildApiHeaders, resolveApiUrl, resolveAssetUrl } from '../utils/wpConfig';
 import { getCmdRoutePath } from '../utils/routing';
+import { downloadCsvFile } from '../utils/csvExport';
 import { ResilientImage } from './BrandMark';
 import { CpanelModulesPanel } from './CpanelModulesPanel';
+import { CpanelWholesalePanel } from './CpanelWholesalePanel';
+import { CpanelIntegrationsPanel } from './CpanelIntegrationsPanel';
+import { CpanelAuditLogPanel } from './CpanelAuditLogPanel';
 
 interface AdminDispatchPageProps {
   authUser: AuthUser | null;
@@ -56,8 +74,40 @@ interface AdminDispatchPageProps {
   onNavigate: (page: PageRoute) => void;
 }
 
-type CpanelTab = 'overview' | 'content' | 'media' | 'modules' | 'orders' | 'farmers' | 'inquiries' | 'backup';
+type CpanelTab =
+  | 'overview'
+  | 'content'
+  | 'products'
+  | 'wholesale'
+  | 'media'
+  | 'modules'
+  | 'orders'
+  | 'farmers'
+  | 'inquiries'
+  | 'integrations'
+  | 'audit'
+  | 'backup';
 type ContentSubSection = 'home' | 'about' | 'footer';
+
+const PRODUCT_FLAVOUR_OPTIONS: Array<{ value: Exclude<FlavourKey, 'all'>; label: string }> = [
+  { value: 'strawberry', label: 'Strawberry' },
+  { value: 'vanilla', label: 'Vanilla' },
+  { value: 'lemon-biscuit', label: 'Lemon Biscuit' },
+  { value: 'passion', label: 'Passion' },
+  { value: 'long-life-milk', label: 'Long Life Milk' },
+  { value: 'lala-plain', label: 'Lala Plain' },
+];
+
+const PRODUCT_SIZE_OPTIONS: Array<{ value: SizeLabel; litres: number }> = [
+  { value: '100ml', litres: 0.1 },
+  { value: '150ml', litres: 0.15 },
+  { value: '250ml', litres: 0.25 },
+  { value: '500ml', litres: 0.5 },
+  { value: '1L', litres: 1 },
+  { value: '2L', litres: 2 },
+  { value: '3L', litres: 3 },
+  { value: '5L', litres: 5 },
+];
 
 function cloneSiteContent(src: SiteEditableContent): SiteEditableContent {
   return JSON.parse(JSON.stringify(src)) as SiteEditableContent;
@@ -68,7 +118,13 @@ export function AdminDispatchPage({
   sessionToken = null,
   onNavigate,
 }: AdminDispatchPageProps) {
-  const { siteContent, saveSiteContent, uploadSiteImage, resetSiteContent } = useSiteContent();
+  const {
+    siteContent,
+    applySiteContent,
+    saveSiteContent,
+    uploadSiteImage,
+    resetSiteContent,
+  } = useSiteContent();
 
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [emailAdminUnlocked, setEmailAdminUnlocked] = useState(false);
@@ -114,6 +170,28 @@ export function AdminDispatchPage({
   const [newArticleBody, setNewArticleBody] = useState('');
   const [newArticleImage, setNewArticleImage] = useState(COOP_STOCK_IMAGE_LIBRARY[3].url);
   const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
+
+  // Inline Delete Confirmation State (no window.confirm)
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+
+  // Shop Products Form & Filter State
+  const [productSearch, setProductSearch] = useState('');
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [prodName, setProdName] = useState('');
+  const [prodBrand, setProdBrand] = useState<Product['brand']>('Relish');
+  const [prodFlavour, setProdFlavour] = useState<Exclude<FlavourKey, 'all'>>('vanilla');
+  const [prodFlavourLabel, setProdFlavourLabel] = useState('Vanilla');
+  const [prodSize, setProdSize] = useState<SizeLabel>('500ml');
+  const [prodLitres, setProdLitres] = useState('0.5');
+  const [prodPriceKes, setProdPriceKes] = useState('90');
+  const [prodShowcaseOrder, setProdShowcaseOrder] = useState('');
+  const [prodImage, setProdImage] = useState(COOP_STOCK_IMAGE_LIBRARY[13].url);
+  const [prodDescription, setProdDescription] = useState('');
+
+  // Restore Drawers
+  const [showDeletedProducts, setShowDeletedProducts] = useState(false);
+  const [showDeletedGallery, setShowDeletedGallery] = useState(false);
+  const [showDeletedMedia, setShowDeletedMedia] = useState(false);
 
   const [overview, setOverview] = useState<{
     orders: OrderReceipt[];
@@ -666,6 +744,339 @@ export function AdminDispatchPage({
     }
   };
 
+  const handleDeleteOrder = async (orderNumber: string) => {
+    if (!isUnlocked) return;
+    setError('');
+    try {
+      const res = await fetch(
+        resolveApiUrl(`/api/admin/orders/${encodeURIComponent(orderNumber)}`),
+        {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: buildAdminFetchHeaders(),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Unable to delete order.');
+        return;
+      }
+      setConfirmDeleteKey(null);
+      setSuccessMsg(`Order #${orderNumber} permanently deleted.`);
+      void fetchOverview(adminToken);
+    } catch {
+      setError('Network error while deleting order.');
+    }
+  };
+
+  const handleDeleteQuote = async (quoteNumber: string) => {
+    if (!isUnlocked) return;
+    setError('');
+    try {
+      const res = await fetch(
+        resolveApiUrl(`/api/admin/quotes/${encodeURIComponent(quoteNumber)}`),
+        {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: buildAdminFetchHeaders(),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Unable to delete wholesale quote.');
+        return;
+      }
+      setConfirmDeleteKey(null);
+      setSuccessMsg(`Wholesale quote #${quoteNumber} permanently deleted.`);
+      void fetchOverview(adminToken);
+    } catch {
+      setError('Network error while deleting wholesale quote.');
+    }
+  };
+
+  const handleDeleteFarmerRequest = async (requestId: string) => {
+    if (!isUnlocked) return;
+    setError('');
+    try {
+      const res = await fetch(
+        resolveApiUrl(`/api/admin/farmer-requests/${encodeURIComponent(requestId)}`),
+        {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: buildAdminFetchHeaders(),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Unable to delete farmer request.');
+        return;
+      }
+      setConfirmDeleteKey(null);
+      setSuccessMsg(`Farmer request #${requestId} deleted.`);
+      void fetchOverview(adminToken);
+    } catch {
+      setError('Network error while deleting farmer request.');
+    }
+  };
+
+  const handleDeleteInquiry = async (inquiryId: string) => {
+    if (!isUnlocked) return;
+    setError('');
+    try {
+      const res = await fetch(
+        resolveApiUrl(`/api/admin/inquiries/${encodeURIComponent(inquiryId)}`),
+        {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: buildAdminFetchHeaders(),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Unable to delete inquiry.');
+        return;
+      }
+      setConfirmDeleteKey(null);
+      setSuccessMsg(`Inquiry #${inquiryId} deleted.`);
+      void fetchOverview(adminToken);
+    } catch {
+      setError('Network error while deleting inquiry.');
+    }
+  };
+
+  const handleDeleteUploadedImage = async (uploadId: string, label: string) => {
+    if (!isUnlocked) return;
+    setError('');
+    try {
+      const res = await fetch(
+        resolveApiUrl(`/api/admin/uploads/${encodeURIComponent(uploadId)}`),
+        {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: buildAdminFetchHeaders(),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        content?: SiteEditableContent;
+        error?: string;
+      };
+      if (!res.ok || !data.content) {
+        setError(data.error ?? 'Unable to delete uploaded image.');
+        return;
+      }
+      setConfirmDeleteKey(null);
+      applySiteContent(data.content);
+      setDraft((prev) => ({ ...prev, uploadedImages: data.content!.uploadedImages }));
+      setSuccessMsg(`Deleted uploaded image "${label}".`);
+    } catch {
+      setError('Network error while deleting uploaded image.');
+    }
+  };
+
+  const resetProductForm = () => {
+    setEditingProductId(null);
+    setProdName('');
+    setProdBrand('Relish');
+    setProdFlavour('vanilla');
+    setProdFlavourLabel('Vanilla');
+    setProdSize('500ml');
+    setProdLitres('0.5');
+    setProdPriceKes('90');
+    setProdShowcaseOrder('');
+    setProdImage(COOP_STOCK_IMAGE_LIBRARY[13].url);
+    setProdDescription('');
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const cleanName = prodName.trim();
+    const priceNum = Math.round(Number(prodPriceKes));
+    const litresNum = Number(prodLitres);
+    if (!cleanName || !Number.isFinite(priceNum) || priceNum < 1) {
+      setError('Enter a valid product name and price (KES 1 or more).');
+      return;
+    }
+    if (!prodImage.trim()) {
+      setError('Please enter or pick a product image URL.');
+      return;
+    }
+    const showcaseNum = prodShowcaseOrder.trim()
+      ? Math.min(99, Math.max(1, Math.round(Number(prodShowcaseOrder))))
+      : undefined;
+
+    const currentProducts = getResolvedProducts(draft);
+    let nextProducts: Product[];
+    if (editingProductId) {
+      nextProducts = currentProducts.map((p) =>
+        p.id === editingProductId
+          ? {
+              ...p,
+              name: cleanName,
+              brand: prodBrand,
+              flavour: prodFlavour,
+              flavourLabel: prodFlavourLabel.trim() || prodFlavour,
+              size: prodSize,
+              litres: Number.isFinite(litresNum) && litresNum > 0 ? litresNum : p.litres,
+              priceKes: priceNum,
+              image: prodImage.trim(),
+              description: prodDescription.trim() || p.description,
+              showcaseOrder: showcaseNum,
+            }
+          : p
+      );
+    } else {
+      const slugBase = cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 32);
+      const newId = `${slugBase || 'product'}-${Date.now().toString(36).slice(-4)}`;
+      const created: Product = {
+        id: newId,
+        name: cleanName,
+        brand: prodBrand,
+        flavour: prodFlavour,
+        flavourLabel:
+          prodFlavourLabel.trim() ||
+          PRODUCT_FLAVOUR_OPTIONS.find((f) => f.value === prodFlavour)?.label ||
+          prodFlavour,
+        size: prodSize,
+        litres: Number.isFinite(litresNum) && litresNum > 0 ? litresNum : 0.5,
+        priceKes: priceNum,
+        image: prodImage.trim(),
+        description:
+          prodDescription.trim() ||
+          'Fresh highland dairy from Limuru Dairy Farmers’ Co-operative Society.',
+        ...(showcaseNum !== undefined ? { showcaseOrder: showcaseNum } : {}),
+        visible: true,
+        isCustom: true,
+      };
+      nextProducts = [created, ...currentProducts];
+    }
+
+    const ok = await commitSiteContent(
+      { ...draft, products: nextProducts },
+      editingProductId ? 'Product updated across the live shop!' : 'New product added to the shop!'
+    );
+    if (ok) {
+      resetProductForm();
+    }
+  };
+
+  const handleDeleteProduct = async (product: Product) => {
+    const currentProducts = getResolvedProducts(draft);
+    const nextProducts = currentProducts.filter((p) => p.id !== product.id);
+    const isBuiltIn = PRODUCTS.some((p) => p.id === product.id);
+    const nextDeletedIds = isBuiltIn
+      ? Array.from(new Set([...(draft.deletedProductIds ?? []), product.id]))
+      : draft.deletedProductIds ?? [];
+    setConfirmDeleteKey(null);
+    if (editingProductId === product.id) resetProductForm();
+    await commitSiteContent(
+      { ...draft, products: nextProducts, deletedProductIds: nextDeletedIds },
+      `Removed "${product.name} (${product.size})" from the shop.`
+    );
+  };
+
+  const handleRestoreProduct = async (productId: string) => {
+    const builtIn = PRODUCTS.find((p) => p.id === productId);
+    if (!builtIn) return;
+    const currentProducts = getResolvedProducts(draft);
+    const nextDeletedIds = (draft.deletedProductIds ?? []).filter((id) => id !== productId);
+    const nextProducts = currentProducts.some((p) => p.id === productId)
+      ? currentProducts
+      : [...currentProducts, { ...builtIn, visible: true, isCustom: false }];
+    await commitSiteContent(
+      { ...draft, products: nextProducts, deletedProductIds: nextDeletedIds },
+      `Restored "${builtIn.name} (${builtIn.size})" to the shop.`
+    );
+  };
+
+  const handleDeleteGalleryItem = async (item: CmsGalleryItem) => {
+    const nextGallery = draft.galleryItems.filter((g) => g.id !== item.id);
+    const isBuiltIn = GALLERY_ITEMS.some((g) => g.id === item.id);
+    const nextDeletedIds = isBuiltIn
+      ? Array.from(new Set([...(draft.deletedGalleryIds ?? []), item.id]))
+      : draft.deletedGalleryIds ?? [];
+    setConfirmDeleteKey(null);
+    if (editingGalleryId === item.id) {
+      setEditingGalleryId(null);
+      setNewGalleryTitle('');
+      setNewGalleryCaption('');
+    }
+    await commitSiteContent(
+      { ...draft, galleryItems: nextGallery, deletedGalleryIds: nextDeletedIds },
+      `Removed "${item.title}" from Gallery.`
+    );
+  };
+
+  const handleRestoreGalleryItem = async (galleryId: string) => {
+    const builtIn = GALLERY_ITEMS.find((g) => g.id === galleryId);
+    if (!builtIn) return;
+    const nextDeletedIds = (draft.deletedGalleryIds ?? []).filter((id) => id !== galleryId);
+    const restored: CmsGalleryItem = {
+      id: builtIn.id,
+      title: builtIn.title,
+      category: builtIn.category,
+      image: builtIn.image,
+      caption: builtIn.caption,
+      visible: true,
+      isCustom: false,
+    };
+    const nextGallery = draft.galleryItems.some((g) => g.id === galleryId)
+      ? draft.galleryItems
+      : [...draft.galleryItems, restored];
+    await commitSiteContent(
+      { ...draft, galleryItems: nextGallery, deletedGalleryIds: nextDeletedIds },
+      `Restored "${builtIn.title}" to Gallery.`
+    );
+  };
+
+  const handleDeleteMediaArticle = async (art: CmsMediaArticle) => {
+    const nextMedia = draft.mediaArticles.filter((a) => a.id !== art.id);
+    const isBuiltIn = MEDIA_ARTICLES.some((m) => m.id === art.id);
+    const nextDeletedIds = isBuiltIn
+      ? Array.from(new Set([...(draft.deletedMediaIds ?? []), art.id]))
+      : draft.deletedMediaIds ?? [];
+    setConfirmDeleteKey(null);
+    if (editingArticleId === art.id) {
+      setEditingArticleId(null);
+      setNewArticleTitle('');
+      setNewArticleSummary('');
+      setNewArticleBody('');
+    }
+    await commitSiteContent(
+      { ...draft, mediaArticles: nextMedia, deletedMediaIds: nextDeletedIds },
+      `Removed "${art.title}" from Media Centre.`
+    );
+  };
+
+  const handleRestoreMediaArticle = async (mediaId: string) => {
+    const builtIn = MEDIA_ARTICLES.find((m) => m.id === mediaId);
+    if (!builtIn) return;
+    const nextDeletedIds = (draft.deletedMediaIds ?? []).filter((id) => id !== mediaId);
+    const restored: CmsMediaArticle = {
+      id: builtIn.id,
+      date: builtIn.date,
+      category: builtIn.category,
+      title: builtIn.title,
+      summary: builtIn.summary,
+      body: [...builtIn.body],
+      image: builtIn.image,
+      visible: true,
+      isCustom: false,
+    };
+    const nextMedia = draft.mediaArticles.some((a) => a.id === mediaId)
+      ? draft.mediaArticles
+      : [...draft.mediaArticles, restored];
+    await commitSiteContent(
+      { ...draft, mediaArticles: nextMedia, deletedMediaIds: nextDeletedIds },
+      `Restored "${builtIn.title}" to Media Centre.`
+    );
+  };
+
   const updateDraftHome = (patch: Partial<SiteEditableContent['home']>) => {
     setDraft((prev) => ({ ...prev, home: { ...prev.home, ...patch } }));
     setIsDirty(true);
@@ -882,11 +1293,15 @@ export function AdminDispatchPage({
                 [
                   { id: 'overview', label: 'Dashboard & Stats', icon: LayoutDashboard },
                   { id: 'content', label: 'Pages & Text', icon: FileText },
+                  { id: 'products', label: 'Shop Products', icon: Package },
+                  { id: 'wholesale', label: 'Wholesale & Bundles', icon: Boxes },
                   { id: 'media', label: 'Images, Gallery & Media', icon: ImageIcon },
                   { id: 'modules', label: 'Page Modules', icon: Layers },
-                  { id: 'orders', label: 'Order Dispatches', icon: Truck },
+                  { id: 'orders', label: 'Orders & Quotes', icon: Truck },
                   { id: 'farmers', label: 'Farmer Requests', icon: Users },
                   { id: 'inquiries', label: 'Contact Inquiries', icon: HelpCircle },
+                  { id: 'integrations', label: 'M-Pesa & Keys', icon: KeyRound },
+                  { id: 'audit', label: 'Audit Log', icon: History },
                   { id: 'backup', label: 'Cloud Backup', icon: CloudUpload },
                 ] as const
               ).map(({ id, label, icon: Icon }) => {
@@ -1133,38 +1548,114 @@ export function AdminDispatchPage({
                         4 Trust Promises Bar (Fold 2)
                       </h2>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {draft.home.trustItems.map((item, idx) => (
-                          <div
-                            key={idx}
-                            className="rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/40 p-4 space-y-2.5"
-                          >
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-[#0a74b5]">
-                              Promise #{idx + 1}
+                        {draft.home.trustItems.map((item, idx) => {
+                          const isDeleted = item.deleted === true;
+                          const isHidden = !isDeleted && item.visible === false;
+                          return (
+                            <div
+                              key={idx}
+                              className={`rounded-xl border p-4 space-y-2.5 ${
+                                isDeleted
+                                  ? 'border-rose-200 bg-rose-50/50 opacity-75'
+                                  : isHidden
+                                    ? 'border-amber-200 bg-amber-50/40'
+                                    : 'border-[#c3e8fb] bg-[#eef8fe]/40'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-[11px] font-bold uppercase tracking-wider text-[#0a74b5]">
+                                  Promise #{idx + 1}
+                                  {isDeleted && (
+                                    <span className="ml-2 text-rose-700">(Removed)</span>
+                                  )}
+                                  {isHidden && (
+                                    <span className="ml-2 text-amber-700">(Hidden)</span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {isDeleted ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = draft.home.trustItems.map((t, i) =>
+                                          i === idx ? { ...t, visible: true, deleted: false } : t
+                                        );
+                                        updateDraftHome({ trustItems: next });
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f0fdf4] text-[#15803d] text-[10px] font-bold cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      <span>Restore</span>
+                                    </button>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = draft.home.trustItems.map((t, i) =>
+                                            i === idx
+                                              ? { ...t, visible: t.visible === false ? true : false }
+                                              : t
+                                          );
+                                          updateDraftHome({ trustItems: next });
+                                        }}
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
+                                          item.visible === false
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-[#f0fdf4] text-[#15803d]'
+                                        }`}
+                                      >
+                                        {item.visible === false ? (
+                                          <EyeOff className="w-3 h-3" />
+                                        ) : (
+                                          <Eye className="w-3 h-3" />
+                                        )}
+                                        <span>{item.visible === false ? 'Hidden' : 'Shown'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = draft.home.trustItems.map((t, i) =>
+                                            i === idx ? { ...t, visible: false, deleted: true } : t
+                                          );
+                                          updateDraftHome({ trustItems: next });
+                                        }}
+                                        className="p-1 rounded-lg bg-[#fef2f2] text-[#991b1b] cursor-pointer"
+                                        aria-label={`Remove Promise #${idx + 1}`}
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                              <input
+                                type="text"
+                                disabled={isDeleted}
+                                value={item.title}
+                                onChange={(e) => {
+                                  const next = draft.home.trustItems.map((t, i) =>
+                                    i === idx ? { ...t, title: e.target.value } : t
+                                  );
+                                  updateDraftHome({ trustItems: next });
+                                }}
+                                className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-sm font-semibold text-[#0d2433] disabled:opacity-60"
+                              />
+                              <textarea
+                                rows={2}
+                                disabled={isDeleted}
+                                value={item.body}
+                                onChange={(e) => {
+                                  const next = draft.home.trustItems.map((t, i) =>
+                                    i === idx ? { ...t, body: e.target.value } : t
+                                  );
+                                  updateDraftHome({ trustItems: next });
+                                }}
+                                className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs text-[#0d2433] disabled:opacity-60"
+                              />
                             </div>
-                            <input
-                              type="text"
-                              value={item.title}
-                              onChange={(e) => {
-                                const next = draft.home.trustItems.map((t, i) =>
-                                  i === idx ? { ...t, title: e.target.value } : t
-                                );
-                                updateDraftHome({ trustItems: next });
-                              }}
-                              className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-sm font-semibold text-[#0d2433]"
-                            />
-                            <textarea
-                              rows={2}
-                              value={item.body}
-                              onChange={(e) => {
-                                const next = draft.home.trustItems.map((t, i) =>
-                                  i === idx ? { ...t, body: e.target.value } : t
-                                );
-                                updateDraftHome({ trustItems: next });
-                              }}
-                              className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs text-[#0d2433]"
-                            />
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1552,10 +2043,39 @@ export function AdminDispatchPage({
                               ) : (
                                 <>
                                   <Copy className="w-3 h-3" />
-                                  <span>Copy URL</span>
+                                  <span>Copy</span>
                                 </>
                               )}
                             </button>
+                            {img.isUploaded &&
+                              (confirmDeleteKey === `upload:${img.id}` ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteUploadedImage(img.id, img.label)}
+                                    className="px-1.5 py-1 rounded bg-[#dc2626] text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Del
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="px-1.5 py-1 rounded bg-white border border-[#c3e8fb] text-[10px] font-bold text-[#0d2433] cursor-pointer"
+                                  >
+                                    No
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(`upload:${img.id}`)}
+                                  className="p-1 rounded bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] border border-[#fecaca] cursor-pointer"
+                                  aria-label={`Delete uploaded image ${img.label}`}
+                                  title="Delete uploaded image"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              ))}
                           </div>
                         </div>
                       </div>
@@ -1708,18 +2228,30 @@ export function AdminDispatchPage({
                             {item.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                             <span>{item.visible ? 'Shown' : 'Hidden'}</span>
                           </button>
-                          {item.isCustom && (
+                          {confirmDeleteKey === `gallery:${item.id}` ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteGalleryItem(item)}
+                                className="px-2 py-1.5 rounded-lg bg-[#dc2626] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0d2433] text-[11px] font-bold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => {
-                                const next = draft.galleryItems.filter((g) => g.id !== item.id);
-                                void commitSiteContent(
-                                  { ...draft, galleryItems: next },
-                                  'Removed custom gallery photo.'
-                                );
-                              }}
-                              className="p-1.5 rounded-lg bg-[#fef2f2] text-[#991b1b] cursor-pointer"
-                              aria-label="Remove gallery photo"
+                              onClick={() => setConfirmDeleteKey(`gallery:${item.id}`)}
+                              className="p-1.5 rounded-lg bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer"
+                              aria-label={`Delete gallery photo ${item.title}`}
+                              title="Delete photo"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1727,7 +2259,48 @@ export function AdminDispatchPage({
                         </div>
                       </div>
                     ))}
+                    {draft.galleryItems.length === 0 && (
+                      <p className="p-5 text-center text-xs text-[#0d2433]/65">
+                        All gallery photos are currently removed. Add a new photo above or restore a built-in photo below.
+                      </p>
+                    )}
                   </div>
+
+                  {(draft.deletedGalleryIds ?? []).length > 0 && (
+                    <div className="border border-rose-200 rounded-xl bg-rose-50/40 p-3 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowDeletedGallery((v) => !v)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-rose-800 cursor-pointer"
+                      >
+                        <span>
+                          Restore Removed Gallery Photos ({(draft.deletedGalleryIds ?? []).length})
+                        </span>
+                        <span>{showDeletedGallery ? 'Hide' : 'Show'}</span>
+                      </button>
+                      {showDeletedGallery && (
+                        <div className="divide-y divide-rose-100 pt-1">
+                          {(draft.deletedGalleryIds ?? []).map((gid) => {
+                            const builtIn = GALLERY_ITEMS.find((g) => g.id === gid);
+                            if (!builtIn) return null;
+                            return (
+                              <div key={gid} className="py-2 flex items-center justify-between gap-2">
+                                <span className="text-xs text-[#0d2433] truncate">{builtIn.title}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRestoreGalleryItem(gid)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#c3e8fb] text-[#0a74b5] text-[11px] font-bold cursor-pointer shrink-0"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Restore</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Add / Manage Media Centre Articles */}
@@ -1895,18 +2468,30 @@ export function AdminDispatchPage({
                             {art.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                             <span>{art.visible ? 'Shown' : 'Hidden'}</span>
                           </button>
-                          {art.isCustom && (
+                          {confirmDeleteKey === `media:${art.id}` ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteMediaArticle(art)}
+                                className="px-2 py-1.5 rounded-lg bg-[#dc2626] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0d2433] text-[11px] font-bold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => {
-                                const next = draft.mediaArticles.filter((a) => a.id !== art.id);
-                                void commitSiteContent(
-                                  { ...draft, mediaArticles: next },
-                                  'Removed custom article.'
-                                );
-                              }}
-                              className="p-1.5 rounded-lg bg-[#fef2f2] text-[#991b1b] cursor-pointer"
-                              aria-label="Delete article"
+                              onClick={() => setConfirmDeleteKey(`media:${art.id}`)}
+                              className="p-1.5 rounded-lg bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer"
+                              aria-label={`Delete article ${art.title}`}
+                              title="Delete article"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1914,9 +2499,437 @@ export function AdminDispatchPage({
                         </div>
                       </div>
                     ))}
+                    {draft.mediaArticles.length === 0 && (
+                      <p className="p-5 text-center text-xs text-[#0d2433]/65">
+                        All media articles are currently removed. Publish a new article above or restore one below.
+                      </p>
+                    )}
                   </div>
+
+                  {(draft.deletedMediaIds ?? []).length > 0 && (
+                    <div className="border border-rose-200 rounded-xl bg-rose-50/40 p-3 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowDeletedMedia((v) => !v)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-rose-800 cursor-pointer"
+                      >
+                        <span>
+                          Restore Removed Articles ({(draft.deletedMediaIds ?? []).length})
+                        </span>
+                        <span>{showDeletedMedia ? 'Hide' : 'Show'}</span>
+                      </button>
+                      {showDeletedMedia && (
+                        <div className="divide-y divide-rose-100 pt-1">
+                          {(draft.deletedMediaIds ?? []).map((mid) => {
+                            const builtIn = MEDIA_ARTICLES.find((m) => m.id === mid);
+                            if (!builtIn) return null;
+                            return (
+                              <div key={mid} className="py-2 flex items-center justify-between gap-2">
+                                <span className="text-xs text-[#0d2433] truncate">{builtIn.title}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRestoreMediaArticle(mid)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#c3e8fb] text-[#0a74b5] text-[11px] font-bold cursor-pointer shrink-0"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Restore</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
+            )}
+
+            {/* TAB: SHOP PRODUCTS CATALOG */}
+            {activeTab === 'products' && (() => {
+              const allProducts = getResolvedProducts(draft);
+              const pq = productSearch.trim().toLowerCase();
+              const filteredAdminProducts = pq
+                ? allProducts.filter((p) =>
+                    `${p.name} ${p.brand} ${p.flavourLabel} ${p.size}`.toLowerCase().includes(pq)
+                  )
+                : allProducts;
+              const deletedProductIds = draft.deletedProductIds ?? [];
+              return (
+                <div className="space-y-6">
+                  <div className="bg-white border border-[#c3e8fb] rounded-2xl p-5 sm:p-7 shadow-sm space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Package className="w-5 h-5 text-[#0a74b5]" />
+                        <div>
+                          <h2 className="text-base font-bold text-[#0d2433]">
+                            {editingProductId ? 'Edit Shop Product' : 'Add or Manage Shop Products'}
+                          </h2>
+                          <p className="text-xs text-[#0d2433]/65">
+                            Every change updates the Homepage showcase, Shop, Cart pricing, Search, and server checkout immediately.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-[#0a74b5] bg-[#eef8fe] px-3 py-1.5 rounded-lg border border-[#c3e8fb] self-start">
+                        {allProducts.length} active SKUs
+                      </span>
+                    </div>
+
+                    <form
+                      onSubmit={handleSaveProduct}
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#eef8fe]/50 border border-[#c3e8fb] rounded-xl p-4"
+                    >
+                      <label className="block sm:col-span-2">
+                        <span className="text-xs font-semibold text-[#0d2433]">Product Name</span>
+                        <input
+                          type="text"
+                          value={prodName}
+                          onChange={(e) => setProdName(e.target.value)}
+                          placeholder="e.g. Relish Mango Yoghurt"
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-semibold text-[#0d2433]">Brand</span>
+                        <select
+                          value={prodBrand}
+                          onChange={(e) => setProdBrand(e.target.value as Product['brand'])}
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                        >
+                          <option value="Relish">Relish</option>
+                          <option value="Limuru Fresh">Limuru Fresh</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-semibold text-[#0d2433]">Price (KES)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100000}
+                          value={prodPriceKes}
+                          onChange={(e) => setProdPriceKes(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-semibold text-[#0d2433]">Flavour Group</span>
+                        <select
+                          value={prodFlavour}
+                          onChange={(e) => {
+                            const val = e.target.value as Exclude<FlavourKey, 'all'>;
+                            setProdFlavour(val);
+                            const opt = PRODUCT_FLAVOUR_OPTIONS.find((f) => f.value === val);
+                            if (opt) setProdFlavourLabel(opt.label);
+                          }}
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                        >
+                          {PRODUCT_FLAVOUR_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-semibold text-[#0d2433]">Display Label</span>
+                        <input
+                          type="text"
+                          value={prodFlavourLabel}
+                          onChange={(e) => setProdFlavourLabel(e.target.value)}
+                          placeholder="e.g. Strawberry"
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-semibold text-[#0d2433]">Pack Size</span>
+                        <select
+                          value={prodSize}
+                          onChange={(e) => {
+                            const nextSize = e.target.value as SizeLabel;
+                            setProdSize(nextSize);
+                            const match = PRODUCT_SIZE_OPTIONS.find((s) => s.value === nextSize);
+                            if (match) setProdLitres(String(match.litres));
+                          }}
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                        >
+                          {PRODUCT_SIZE_OPTIONS.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.value}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-semibold text-[#0d2433]">Homepage Order (opt.)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={prodShowcaseOrder}
+                          onChange={(e) => setProdShowcaseOrder(e.target.value)}
+                          placeholder="1–5 to feature"
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs tabular-nums"
+                        />
+                      </label>
+                      <label className="block sm:col-span-2 lg:col-span-4">
+                        <span className="text-xs font-semibold text-[#0d2433]">Product Image URL</span>
+                        <div className="mt-1 flex gap-2">
+                          <input
+                            type="text"
+                            value={prodImage}
+                            onChange={(e) => setProdImage(e.target.value)}
+                            className="flex-1 min-w-0 rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPickerTarget({
+                                label: 'Product Photo',
+                                onSelect: (url) => setProdImage(url),
+                              })
+                            }
+                            className="px-3 py-2 rounded-lg bg-[#0d2433] text-white text-xs font-bold cursor-pointer shrink-0"
+                          >
+                            Pick Photo
+                          </button>
+                        </div>
+                      </label>
+                      <label className="block sm:col-span-2 lg:col-span-3">
+                        <span className="text-xs font-semibold text-[#0d2433]">Short Description</span>
+                        <input
+                          type="text"
+                          value={prodDescription}
+                          onChange={(e) => setProdDescription(e.target.value)}
+                          placeholder="Smooth cultured dairy made from fresh Limuru highland milk."
+                          className="mt-1 w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <div className="flex items-end gap-2">
+                        <button
+                          type="submit"
+                          disabled={savingCms}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0a74b5] hover:bg-[#0d2433] text-white text-xs font-bold py-2.5 px-4 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{editingProductId ? 'Update SKU' : 'Add Product'}</span>
+                        </button>
+                        {editingProductId && (
+                          <button
+                            type="button"
+                            onClick={resetProductForm}
+                            className="rounded-lg bg-white border border-[#c3e8fb] text-xs font-bold px-3 py-2.5 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </form>
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="search"
+                        value={productSearch}
+                        onChange={(e) => setProductSearch(e.target.value)}
+                        placeholder="Search products by name, brand, flavour, or size..."
+                        className="w-full sm:max-w-sm rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/40 px-3 py-2 text-xs"
+                      />
+                    </div>
+
+                    <div className="divide-y divide-[#eef8fe] border border-[#eef8fe] rounded-xl">
+                      {filteredAdminProducts.map((prod) => {
+                        const isVisible = prod.visible !== false;
+                        return (
+                          <div
+                            key={prod.id}
+                            className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                              !isVisible ? 'bg-amber-50/40' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={resolveAssetUrl(prod.image)}
+                                alt={prod.name}
+                                className="w-12 h-12 rounded-lg object-contain bg-[#eef8fe]/50 border border-[#c3e8fb] p-1 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-[#0d2433] flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate">{prod.name}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-[#eef8fe] text-[#0a74b5] text-[10px] font-bold">
+                                    {prod.size}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-[#0d2433] text-white text-[10px] font-bold tabular-nums">
+                                    KES {prod.priceKes}
+                                  </span>
+                                  {prod.showcaseOrder !== undefined && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                                      Home #{prod.showcaseOrder}
+                                    </span>
+                                  )}
+                                  {prod.isCustom && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                      Custom
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-[#0d2433]/65 truncate">
+                                  {prod.brand} · {prod.flavourLabel} · {prod.description}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                              <button
+                                type="button"
+                                data-testid={`toggle-stock-${prod.id}`}
+                                onClick={() => {
+                                  const currentlyInStock = prod.inStock !== false;
+                                  const next = allProducts.map((p) =>
+                                    p.id === prod.id ? { ...p, inStock: !currentlyInStock } : p
+                                  );
+                                  void commitSiteContent(
+                                    { ...draft, products: next },
+                                    `"${prod.name} (${prod.size})" marked ${!currentlyInStock ? 'In Stock' : 'Out of Stock'}.`
+                                  );
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 ${
+                                  prod.inStock === false
+                                    ? 'bg-[#fef2f2] border border-[#fecaca] text-[#b91c1c]'
+                                    : 'bg-[#eef8fe] border border-[#c3e8fb] text-[#0a74b5]'
+                                }`}
+                              >
+                                <span>{prod.inStock === false ? 'Out of Stock' : 'In Stock'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingProductId(prod.id);
+                                  setProdName(prod.name);
+                                  setProdBrand(prod.brand);
+                                  setProdFlavour(prod.flavour);
+                                  setProdFlavourLabel(prod.flavourLabel);
+                                  setProdSize(prod.size);
+                                  setProdLitres(String(prod.litres));
+                                  setProdPriceKes(String(prod.priceKes));
+                                  setProdShowcaseOrder(
+                                    prod.showcaseOrder !== undefined ? String(prod.showcaseOrder) : ''
+                                  );
+                                  setProdImage(prod.image);
+                                  setProdDescription(prod.description);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#eef8fe] text-[#0d2433] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = allProducts.map((p) =>
+                                    p.id === prod.id ? { ...p, visible: !isVisible } : p
+                                  );
+                                  void commitSiteContent(
+                                    { ...draft, products: next },
+                                    `Product "${prod.name} (${prod.size})" is now ${!isVisible ? 'visible' : 'hidden'}.`
+                                  );
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 ${
+                                  isVisible
+                                    ? 'bg-[#f0fdf4] text-[#15803d]'
+                                    : 'bg-[#fef2f2] text-[#991b1b]'
+                                }`}
+                              >
+                                {isVisible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                <span>{isVisible ? 'Shown' : 'Hidden'}</span>
+                              </button>
+                              {confirmDeleteKey === `product:${prod.id}` ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteProduct(prod)}
+                                    className="px-2 py-1.5 rounded-lg bg-[#dc2626] text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="px-2 py-1.5 rounded-lg bg-white border border-[#c3e8fb] text-[#0d2433] text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(`product:${prod.id}`)}
+                                  className="p-1.5 rounded-lg bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer"
+                                  aria-label={`Delete product ${prod.name} ${prod.size}`}
+                                  title="Delete product"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {filteredAdminProducts.length === 0 && (
+                        <p className="p-5 text-center text-xs text-[#0d2433]/65">
+                          No matching products found.
+                        </p>
+                      )}
+                    </div>
+
+                    {deletedProductIds.length > 0 && (
+                      <div className="border border-rose-200 rounded-xl bg-rose-50/40 p-3 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowDeletedProducts((v) => !v)}
+                          className="w-full flex items-center justify-between text-xs font-bold text-rose-800 cursor-pointer"
+                        >
+                          <span>
+                            Restore Removed Built-In Products ({deletedProductIds.length})
+                          </span>
+                          <span>{showDeletedProducts ? 'Hide' : 'Show'}</span>
+                        </button>
+                        {showDeletedProducts && (
+                          <div className="divide-y divide-rose-100 pt-1">
+                            {deletedProductIds.map((pid) => {
+                              const builtIn = PRODUCTS.find((p) => p.id === pid);
+                              if (!builtIn) return null;
+                              return (
+                                <div key={pid} className="py-2 flex items-center justify-between gap-2">
+                                  <span className="text-xs text-[#0d2433] truncate">
+                                    {builtIn.name} ({builtIn.size}) · KES {builtIn.priceKes}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRestoreProduct(pid)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#c3e8fb] text-[#0a74b5] text-[11px] font-bold cursor-pointer shrink-0"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Restore</span>
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* TAB: WHOLESALE PACKS & BUNDLES */}
+            {activeTab === 'wholesale' && (
+              <CpanelWholesalePanel
+                draft={draft}
+                savingCms={savingCms}
+                onCommitSiteContent={commitSiteContent}
+                onOpenImagePicker={(label, onSelect) => setPickerTarget({ label, onSelect })}
+                onError={(msg) => setError(msg)}
+              />
             )}
 
             {/* TAB 3: PAGE MODULES & WORDING EDITOR */}
@@ -1969,14 +2982,48 @@ export function AdminDispatchPage({
                 )}
 
                 <div className="bg-white border border-[#c3e8fb] rounded-2xl shadow-sm overflow-hidden space-y-4 p-6">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Truck className="w-5 h-5 text-[#0a74b5]" />
                       <h2 className="text-base font-bold text-[#0d2433]">Live Order Dispatches</h2>
                     </div>
-                    <span className="text-xs text-[#0d2433]/60 font-semibold">
-                      {mergedOrders.length} orders
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[#0d2433]/60 font-semibold">
+                        {mergedOrders.length} orders
+                      </span>
+                      <button
+                        type="button"
+                        disabled={mergedOrders.length === 0}
+                        onClick={() =>
+                          downloadCsvFile(
+                            `limuru-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+                            ['Order #', 'Placed At', 'Customer', 'Phone', 'Email', 'Zone', 'Address', 'Window', 'Items', 'Subtotal (KES)', 'Delivery Fee (KES)', 'Total (KES)', 'Payment Method', 'Payment Status', 'M-Pesa Receipt', 'Status'],
+                            mergedOrders.map((o) => [
+                              o.orderNumber,
+                              o.placedAt,
+                              o.customerName,
+                              o.phone,
+                              o.customerEmail ?? '',
+                              o.deliveryZoneLabel ?? '',
+                              o.address,
+                              o.deliveryWindowLabel ?? '',
+                              o.items.map((i) => `${i.name} (${i.size}) x${i.quantity}`).join('; '),
+                              o.subtotalKes,
+                              o.deliveryFeeKes,
+                              o.totalKes,
+                              o.paymentMethod,
+                              o.paymentStatus ?? 'pending',
+                              o.mpesaReceiptNumber ?? '',
+                              o.status ?? 'confirmed',
+                            ])
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white border border-[#c3e8fb] px-3 py-1.5 text-[11px] font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download CSV</span>
+                      </button>
+                    </div>
                   </div>
 
                   {mergedOrders.length === 0 ? (
@@ -2033,6 +3080,137 @@ export function AdminDispatchPage({
                                     </button>
                                   )
                                 )}
+                                {confirmDeleteKey === `order:${ord.orderNumber}` ? (
+                                  <span className="inline-flex items-center gap-1 ml-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteOrder(ord.orderNumber)}
+                                      className="px-2 py-1 rounded bg-[#dc2626] text-white font-bold text-[10px] uppercase cursor-pointer"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(null)}
+                                      className="px-2 py-1 rounded bg-white border border-[#c3e8fb] text-[#0d2433] font-bold text-[10px] uppercase cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(`order:${ord.orderNumber}`)}
+                                    className="p-1 rounded bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer align-middle ml-1"
+                                    aria-label={`Delete order ${ord.orderNumber}`}
+                                    title="Delete order"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-[#c3e8fb] rounded-2xl shadow-sm overflow-hidden space-y-4 p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Package className="w-5 h-5 text-[#0a74b5]" />
+                      <h2 className="text-base font-bold text-[#0d2433]">Wholesale Quote Requests</h2>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[#0d2433]/60 font-semibold">
+                        {overview?.quotes.length ?? 0} quotes
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!overview?.quotes || overview.quotes.length === 0}
+                        onClick={() =>
+                          downloadCsvFile(
+                            `limuru-wholesale-quotes-${new Date().toISOString().slice(0, 10)}.csv`,
+                            ['Quote #', 'Created At', 'Organization', 'Contact', 'Phone', 'Zone', 'Items', 'Retail Equiv (KES)', 'Total (KES)', 'Savings (KES)', 'Notes'],
+                            (overview?.quotes ?? []).map((q) => [
+                              q.quoteNumber,
+                              q.createdAt,
+                              q.organizationName,
+                              q.contactName,
+                              q.phone,
+                              q.deliveryZoneLabel,
+                              q.items.map((i) => `${i.packName} (${i.packLabel}) x${i.crates}`).join('; '),
+                              q.retailEquivalentKes,
+                              q.estimatedTotalKes,
+                              q.totalSavingsKes,
+                              q.notes,
+                            ])
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white border border-[#c3e8fb] px-3 py-1.5 text-[11px] font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download CSV</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {!overview?.quotes || overview.quotes.length === 0 ? (
+                    <p className="text-xs text-[#0d2433]/65 py-6 text-center">No wholesale quotes submitted yet.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#eef8fe] text-[#0d2433] font-bold border-b border-[#c3e8fb]">
+                          <tr>
+                            <th className="p-3">Quote #</th>
+                            <th className="p-3">Organization</th>
+                            <th className="p-3">Contact</th>
+                            <th className="p-3">Phone</th>
+                            <th className="p-3">Zone</th>
+                            <th className="p-3">Total (KES)</th>
+                            <th className="p-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#eef8fe]">
+                          {overview.quotes.map((q) => (
+                            <tr key={q.quoteNumber} className="hover:bg-[#f7fbff]">
+                              <td className="p-3 font-mono font-bold text-[#0a74b5]">#{q.quoteNumber}</td>
+                              <td className="p-3 font-semibold text-[#0d2433]">{q.organizationName}</td>
+                              <td className="p-3 text-[#0d2433]/80">{q.contactName}</td>
+                              <td className="p-3 text-[#0d2433]/80">{q.phone}</td>
+                              <td className="p-3 text-[#0d2433]/80">{q.deliveryZoneLabel}</td>
+                              <td className="p-3 font-bold tabular-nums">KES {q.estimatedTotalKes}</td>
+                              <td className="p-3 text-right whitespace-nowrap">
+                                {confirmDeleteKey === `quote:${q.quoteNumber}` ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteQuote(q.quoteNumber)}
+                                      className="px-2 py-1 rounded bg-[#dc2626] text-white font-bold text-[10px] uppercase cursor-pointer"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(null)}
+                                      className="px-2 py-1 rounded bg-white border border-[#c3e8fb] text-[#0d2433] font-bold text-[10px] uppercase cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(`quote:${q.quoteNumber}`)}
+                                    className="p-1 rounded bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer"
+                                    aria-label={`Delete quote ${q.quoteNumber}`}
+                                    title="Delete quote"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -2047,14 +3225,42 @@ export function AdminDispatchPage({
             {/* TAB: FARMER REQUESTS */}
             {activeTab === 'farmers' && (
               <div className="bg-white border border-[#c3e8fb] rounded-2xl shadow-sm overflow-hidden space-y-4 p-6">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Users className="w-5 h-5 text-[#0a74b5]" />
                     <h2 className="text-base font-bold text-[#0d2433]">Farmer Service Requests</h2>
                   </div>
-                  <span className="text-xs text-[#0d2433]/60 font-semibold">
-                    {overview?.farmerRequests.length ?? 0} requests
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-[#0d2433]/60 font-semibold">
+                      {overview?.farmerRequests.length ?? 0} requests
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!overview?.farmerRequests || overview.farmerRequests.length === 0}
+                      onClick={() =>
+                        downloadCsvFile(
+                          `limuru-farmer-requests-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Request ID', 'Created At', 'Member #', 'Farmer Name', 'Phone', 'Route Area', 'Service Type', 'Herd / Qty', 'Notes', 'Status'],
+                          (overview?.farmerRequests ?? []).map((r) => [
+                            r.requestId,
+                            r.createdAt,
+                            r.memberNumber ?? '',
+                            r.farmerName,
+                            r.phone,
+                            r.routeArea,
+                            r.serviceType,
+                            r.quantityOrHerdSize ?? '',
+                            r.notes ?? '',
+                            r.status,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white border border-[#c3e8fb] px-3 py-1.5 text-[11px] font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download CSV</span>
+                    </button>
+                  </div>
                 </div>
 
                 {(!overview?.farmerRequests || overview.farmerRequests.length === 0) ? (
@@ -2097,6 +3303,34 @@ export function AdminDispatchPage({
                                   {st}
                                 </button>
                               ))}
+                              {confirmDeleteKey === `farmer:${req.requestId}` ? (
+                                <span className="inline-flex items-center gap-1 ml-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteFarmerRequest(req.requestId)}
+                                    className="px-2 py-1 rounded bg-[#dc2626] text-white font-bold text-[10px] uppercase cursor-pointer"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="px-2 py-1 rounded bg-white border border-[#c3e8fb] text-[#0d2433] font-bold text-[10px] uppercase cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(`farmer:${req.requestId}`)}
+                                  className="p-1 rounded bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer align-middle ml-1"
+                                  aria-label={`Delete farmer request ${req.requestId}`}
+                                  title="Delete farmer request"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -2110,14 +3344,40 @@ export function AdminDispatchPage({
             {/* TAB: CONTACT INQUIRIES */}
             {activeTab === 'inquiries' && (
               <div className="bg-white border border-[#c3e8fb] rounded-2xl shadow-sm overflow-hidden space-y-4 p-6">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <HelpCircle className="w-5 h-5 text-[#0a74b5]" />
                     <h2 className="text-base font-bold text-[#0d2433]">Customer &amp; Farmer Inquiries</h2>
                   </div>
-                  <span className="text-xs text-[#0d2433]/60 font-semibold">
-                    {overview?.inquiries.length ?? 0} inquiries
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-[#0d2433]/60 font-semibold">
+                      {overview?.inquiries.length ?? 0} inquiries
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!overview?.inquiries || overview.inquiries.length === 0}
+                      onClick={() =>
+                        downloadCsvFile(
+                          `limuru-inquiries-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Inquiry ID', 'Created At', 'Name', 'Email', 'Phone', 'Topic', 'Status', 'Message'],
+                          (overview?.inquiries ?? []).map((i) => [
+                            i.inquiryId,
+                            i.createdAt,
+                            i.name,
+                            i.email,
+                            i.phone ?? '',
+                            i.topic,
+                            i.status,
+                            i.message,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white border border-[#c3e8fb] px-3 py-1.5 text-[11px] font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download CSV</span>
+                    </button>
+                  </div>
                 </div>
 
                 {(!overview?.inquiries || overview.inquiries.length === 0) ? (
@@ -2146,6 +3406,34 @@ export function AdminDispatchPage({
                             >
                               {inq.status === 'responded' ? 'Mark Open' : 'Mark Responded'}
                             </button>
+                            {confirmDeleteKey === `inquiry:${inq.inquiryId}` ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteInquiry(inq.inquiryId)}
+                                  className="px-2 py-1 rounded bg-[#dc2626] text-white font-bold text-[10px] uppercase cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="px-2 py-1 rounded bg-white border border-[#c3e8fb] text-[#0d2433] font-bold text-[10px] uppercase cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(`inquiry:${inq.inquiryId}`)}
+                                className="p-1 rounded bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] cursor-pointer"
+                                aria-label={`Delete inquiry ${inq.inquiryId}`}
+                                title="Delete inquiry"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
                         <p className="text-xs text-[#0d2433]/80 bg-[#eef8fe]/40 p-3 rounded-xl border border-[#c3e8fb]">
@@ -2158,55 +3446,148 @@ export function AdminDispatchPage({
               </div>
             )}
 
+            {/* TAB: ENCRYPTED INTEGRATIONS VAULT */}
+            {activeTab === 'integrations' && (
+              <CpanelIntegrationsPanel
+                buildHeaders={buildAdminFetchHeaders}
+                onSuccess={(msg) => {
+                  setError('');
+                  setSuccessMsg(msg);
+                }}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* TAB: ADMIN AUDIT LOG */}
+            {activeTab === 'audit' && (
+              <CpanelAuditLogPanel
+                buildHeaders={buildAdminFetchHeaders}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
             {/* TAB 5: CLOUD BACKUP */}
             {activeTab === 'backup' && (
-              <div className="bg-white border border-[#27a8ec] p-6 sm:p-8 rounded-2xl shadow-sm space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-[#eef8fe] text-[#0a74b5] flex items-center justify-center rounded-xl border border-[#c3e8fb]">
-                      <CloudUpload className="w-5 h-5" />
+              <div className="space-y-6">
+                <div className="bg-white border border-[#27a8ec] p-6 sm:p-8 rounded-2xl shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-[#eef8fe] text-[#0a74b5] flex items-center justify-center rounded-xl border border-[#c3e8fb]">
+                        <CloudUpload className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-base font-bold text-[#0d2433]">
+                          Google Drive Cloud Backup &amp; Quick CSV Exports
+                        </h2>
+                        <p className="text-xs text-[#0d2433]/70">
+                          Back up all orders, wholesale quotes, farmer requests, and Site cPanel content to Google Drive or download spreadsheet CSVs.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h2 className="text-base font-bold text-[#0d2433]">
-                        Google Drive Cloud Backup &amp; Secrets Checklist
-                      </h2>
-                      <p className="text-xs text-[#0d2433]/70">
-                        Back up all orders, wholesale quotes, farmer requests, and Site cPanel content to Google Drive.
-                      </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={driveUploading}
+                        onClick={() => void handleCreateSecretsConfigInDrive()}
+                        className="btn-shine rounded-xl inline-flex items-center gap-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider px-4 py-3 cursor-pointer disabled:opacity-60"
+                      >
+                        <KeyRound className="w-4 h-4 text-[#8fd5f7]" />
+                        <span>Export Server Env Checklist to Drive</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={driveUploading || !overview}
+                        onClick={() => void handleGoogleDriveBackup()}
+                        className="btn-shine rounded-xl inline-flex items-center gap-2 bg-[#0a74b5] hover:bg-[#0d2433] text-white text-xs font-bold uppercase tracking-wider px-5 py-3 cursor-pointer disabled:opacity-60"
+                      >
+                        <CloudUpload className={`w-4 h-4 ${driveUploading ? 'animate-bounce' : ''}`} />
+                        <span>
+                          {driveUploading ? 'Uploading to Drive...' : 'Backup to Google Drive'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={driveUploading}
-                      onClick={() => void handleCreateSecretsConfigInDrive()}
-                      className="btn-shine rounded-xl inline-flex items-center gap-2 bg-[#0d2433] hover:bg-[#0a74b5] text-white text-xs font-bold uppercase tracking-wider px-4 py-3 cursor-pointer disabled:opacity-60"
-                    >
-                      <KeyRound className="w-4 h-4 text-[#8fd5f7]" />
-                      <span>Export Server Env Checklist to Drive</span>
-                    </button>
+                  {driveMessage && (
+                    <div className="bg-[#eef8fe] border border-[#8fd5f7] rounded-xl p-3.5 text-xs font-semibold text-[#0d2433] flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#0a74b5] shrink-0" />
+                      <span>{driveMessage}</span>
+                    </div>
+                  )}
 
+                  <div className="pt-4 border-t border-[#eef8fe] flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={driveUploading || !overview}
-                      onClick={() => void handleGoogleDriveBackup()}
-                      className="btn-shine rounded-xl inline-flex items-center gap-2 bg-[#0a74b5] hover:bg-[#0d2433] text-white text-xs font-bold uppercase tracking-wider px-5 py-3 cursor-pointer disabled:opacity-60"
+                      disabled={mergedOrders.length === 0}
+                      onClick={() =>
+                        downloadCsvFile(
+                          `limuru-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Order #', 'Placed At', 'Customer', 'Phone', 'Email', 'Zone', 'Total (KES)', 'Payment', 'Status'],
+                          mergedOrders.map((o) => [
+                            o.orderNumber, o.placedAt, o.customerName, o.phone, o.customerEmail ?? '', o.deliveryZoneLabel ?? '', o.totalKes, o.paymentMethod, o.status ?? 'confirmed',
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] px-3.5 py-2 text-xs font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
                     >
-                      <CloudUpload className={`w-4 h-4 ${driveUploading ? 'animate-bounce' : ''}`} />
-                      <span>
-                        {driveUploading ? 'Uploading to Drive...' : 'Backup to Google Drive'}
-                      </span>
+                      <Download className="w-3.5 h-3.5 text-[#0a74b5]" />
+                      <span>Orders CSV ({mergedOrders.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!overview?.quotes?.length}
+                      onClick={() =>
+                        downloadCsvFile(
+                          `limuru-wholesale-quotes-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Quote #', 'Created At', 'Organization', 'Contact', 'Phone', 'Zone', 'Total (KES)', 'Savings (KES)'],
+                          (overview?.quotes ?? []).map((q) => [
+                            q.quoteNumber, q.createdAt, q.organizationName, q.contactName, q.phone, q.deliveryZoneLabel, q.estimatedTotalKes, q.totalSavingsKes,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] px-3.5 py-2 text-xs font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0a74b5]" />
+                      <span>Quotes CSV ({overview?.quotes.length ?? 0})</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!overview?.farmerRequests?.length}
+                      onClick={() =>
+                        downloadCsvFile(
+                          `limuru-farmer-requests-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Request ID', 'Created At', 'Farmer', 'Phone', 'Route Area', 'Service', 'Status'],
+                          (overview?.farmerRequests ?? []).map((r) => [
+                            r.requestId, r.createdAt, r.farmerName, r.phone, r.routeArea, r.serviceType, r.status,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] px-3.5 py-2 text-xs font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0a74b5]" />
+                      <span>Farmer Requests CSV ({overview?.farmerRequests.length ?? 0})</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!overview?.inquiries?.length}
+                      onClick={() =>
+                        downloadCsvFile(
+                          `limuru-inquiries-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Inquiry ID', 'Created At', 'Name', 'Email', 'Topic', 'Status', 'Message'],
+                          (overview?.inquiries ?? []).map((i) => [
+                            i.inquiryId, i.createdAt, i.name, i.email, i.topic, i.status, i.message,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef8fe] border border-[#c3e8fb] px-3.5 py-2 text-xs font-bold text-[#0d2433] cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0a74b5]" />
+                      <span>Inquiries CSV ({overview?.inquiries.length ?? 0})</span>
                     </button>
                   </div>
                 </div>
-
-                {driveMessage && (
-                  <div className="bg-[#eef8fe] border border-[#8fd5f7] rounded-xl p-3.5 text-xs font-semibold text-[#0d2433] flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#0a74b5] shrink-0" />
-                    <span>{driveMessage}</span>
-                  </div>
-                )}
               </div>
             )}
           </div>

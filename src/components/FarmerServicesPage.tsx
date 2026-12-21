@@ -11,6 +11,7 @@ import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { useSiteContent } from '../context/SiteContentContext';
 import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
+import { PageHeaderBanner } from './PageHeaderBanner';
 import { LocatorSection } from './LocatorSection';
 
 interface FarmerServicesPageProps {
@@ -102,21 +103,15 @@ export function FarmerServicesPage({ onNavigate, onApplyStockist }: FarmerServic
 
   return (
     <div data-testid="farmer-services-page" className="animate-page-in">
-      {/* Opening Band (Pale Sky) */}
+      {/* Opening Band (Deep Ocean Blue + Real Milk Flow Wave) */}
       {isBuiltInModuleVisible(siteContent, 'fs-hero') && (
-        <section className="bg-[#eef8fe] py-10 sm:py-14 lg:py-16">
-          <div className="site-container">
-            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-              {fsContent.eyebrow}
-            </div>
-            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433] mt-2">
-              {fsContent.heading}
-            </h1>
-            <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
-              {fsContent.intro}
-            </p>
-          </div>
-        </section>
+        <PageHeaderBanner
+          eyebrow={fsContent.eyebrow}
+          heading={fsContent.heading}
+          description={fsContent.intro}
+          variant="wave"
+          bottomWaveTo="#ffffff"
+        />
       )}
 
       {/* Core Farmer Services 2x2 Architectural Grid (White) */}

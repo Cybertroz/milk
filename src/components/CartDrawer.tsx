@@ -47,6 +47,8 @@ import {
   parseSavedOrderLookup,
   type SavedOrderLookup,
 } from '../utils/security';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getVisibleProducts } from '../utils/siteContent';
 import { auth, saveOrderToFirestore } from '../lib/firebase';
 import { loadDeliveryPrefs, saveDeliveryPrefs } from '../utils/deliveryPrefs';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
@@ -256,10 +258,12 @@ export function CartDrawer({
     setManuallyAdjustedIds((prev) => (prev[productId] ? prev : { ...prev, [productId]: true }));
   };
 
+  const { siteContent } = useSiteContent();
+  const liveProducts = getVisibleProducts(siteContent);
   const selectedZone = getDeliveryZoneById(form.deliveryZoneId);
   const selectedWindow = getDeliveryWindowById(form.deliveryWindowId);
-  const summary = calculateCartSummary(cart, selectedZone.id);
-  const whatsappUrl = buildWhatsAppOrderUrl(cart, form);
+  const summary = calculateCartSummary(cart, selectedZone.id, liveProducts);
+  const whatsappUrl = buildWhatsAppOrderUrl(cart, form, liveProducts);
 
   useEffect(() => {
     if (authUser) {

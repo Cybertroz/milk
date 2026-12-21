@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import type { Product } from '../types/dairy';
-import { PRODUCTS } from '../utils/catalog';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getVisibleProducts } from '../utils/siteContent';
 import { resolveAssetUrl } from '../utils/wpConfig';
 import { ResilientImage } from './BrandMark';
 
@@ -144,6 +145,30 @@ export function HeroShowcase({
   });
   const [isActuallyPlaying, setIsActuallyPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
+  const [isSlowConnection] = useState(() => {
+    if (typeof navigator === 'undefined') return false;
+    const conn = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (!conn) return false;
+    if (conn.saveData) return true;
+    const et = String(conn.effectiveType ?? '').toLowerCase();
+    return et === 'slow-2g' || et === '2g' || et === '3g';
+  });
+  const [videoEnabled, setVideoEnabled] = useState(() => {
+    if (typeof navigator === 'undefined') return true;
+    const conn = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (!conn) return true;
+    if (conn.saveData) return false;
+    const et = String(conn.effectiveType ?? '').toLowerCase();
+    return et !== 'slow-2g' && et !== '2g' && et !== '3g';
+  });
   const [selectedBottleId, setSelectedBottleId] = useState<string | null>(null);
   const [addedBottleId, setAddedBottleId] = useState<string | null>(null);
   const [videoReady, setVideoReady] = useState(false);
@@ -153,22 +178,26 @@ export function HeroShowcase({
     key: number;
   } | null>(null);
 
+  const { siteContent } = useSiteContent();
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+
   const bottleCatalogEntries = useMemo(() => {
+    if (liveProducts.length === 0) return [];
     return HERO_BOTTLE_HOTSPOTS.map((spot) => {
-      const product = PRODUCTS.find((p) => p.id === spot.productId) ?? PRODUCTS[0];
+      const product = liveProducts.find((p) => p.id === spot.productId) ?? liveProducts[0];
       return { ...spot, product };
     });
-  }, []);
+  }, [liveProducts]);
 
   const selectedProduct = useMemo(() => {
     if (!selectedBottleId) return null;
-    return PRODUCTS.find((p) => p.id === selectedBottleId) ?? null;
-  }, [selectedBottleId]);
+    return liveProducts.find((p) => p.id === selectedBottleId) ?? null;
+  }, [selectedBottleId, liveProducts]);
 
   const videoSrc = resolveAssetUrl(
-    '/assets/aistudio/gemini_generated_video_dd59fc88_5aab36e3.mp4'
+    '/assets/aistudio/limuru-fresh-hero-1080p__1__956875e4.mp4'
   );
-  const posterSrc = resolveAssetUrl('/assets/aistudio/hero_lineup_poster.webp');
+  const posterSrc = resolveAssetUrl('/assets/aistudio/hero_lineup_poster_v2.webp');
 
   // Sync high-DPI canvas overlay sizing with hero stage dimensions
   useEffect(() => {
@@ -538,7 +567,7 @@ export function HeroShowcase({
     if (!video) return;
     video.muted = isMuted;
 
-    if (!isActive || !isInView || isPausedByUser) {
+    if (!videoEnabled || !isActive || !isInView || isPausedByUser) {
       video.pause();
       setIsActuallyPlaying(false);
       return;
@@ -554,7 +583,7 @@ export function HeroShowcase({
           setIsActuallyPlaying(false);
         });
     }
-  }, [isActive, isInView, isPausedByUser, isMuted]);
+  }, [videoEnabled, isActive, isInView, isPausedByUser, isMuted]);
 
   const handleScrollToCatalog = () => {
     const shopSec = document.getElementById('home-shop-section');
@@ -654,7 +683,7 @@ export function HeroShowcase({
   return (
     <section
       ref={sectionRef}
-      className="relative overflow-hidden isolate w-full bg-[#072a44] py-0"
+      className="relative overflow-hidden isolate w-full bg-[#eef6fa] py-0"
       aria-label="Limuru Fresh and Relish Dairy Showcase Video"
     >
       {/* Outer responsive hero canvas wrapper */}
@@ -664,7 +693,7 @@ export function HeroShowcase({
           ref={stageRef}
           data-testid="hero-video-stage"
           onPointerDown={handleStageBottlePointerDown}
-          className="relative w-full aspect-video overflow-hidden bg-[#072a44] cursor-pointer select-none"
+          className="relative w-full aspect-video overflow-hidden bg-[#eef6fa] cursor-pointer select-none"
         >
           {/* Instant-paint opening-frame poster for fast mobile first render */}
           <img
@@ -682,14 +711,14 @@ export function HeroShowcase({
 
           <video
             ref={videoRef}
-            src={videoSrc}
+            src={videoEnabled ? videoSrc : undefined}
             poster={posterSrc}
-            autoPlay={!isPausedByUser}
+            autoPlay={videoEnabled && !isPausedByUser}
             loop
             muted={isMuted}
             playsInline
             disablePictureInPicture
-            preload="metadata"
+            preload={videoEnabled ? 'metadata' : 'none'}
             onLoadedData={() => setVideoReady(true)}
             onPlay={() => setIsActuallyPlaying(true)}
             onPause={() => setIsActuallyPlaying(false)}
@@ -698,7 +727,9 @@ export function HeroShowcase({
               setIsMuted(vid.muted || vid.volume === 0);
             }}
             aria-label="Interactive showcase video — click or tap any product bottle for a splash preview and quick shop"
-            className="relative w-full h-full object-cover transform-gpu"
+            className={`relative w-full h-full object-cover transform-gpu ${
+              videoEnabled ? '' : 'opacity-0 pointer-events-none'
+            }`}
           />
 
         {/* High-DPI Milk Splash Particle Canvas Overlay */}
@@ -815,23 +846,46 @@ export function HeroShowcase({
               </span>
             </button>
 
-            <button
-              type="button"
-              data-testid="hero-video-toggle"
-              onClick={handleTogglePlayback}
-              aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
-              title={isActuallyPlaying ? 'Pause video' : 'Play video'}
-              className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] lg:min-h-[36px] px-0 sm:px-2.5 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
-            >
-              {isActuallyPlaying ? (
-                <Pause className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-              ) : (
+            {!videoEnabled ? (
+              <button
+                type="button"
+                data-testid="hero-load-video-btn"
+                onClick={() => {
+                  setVideoEnabled(true);
+                  setIsPausedByUser(false);
+                }}
+                aria-label="Load HD showcase video"
+                title={
+                  isSlowConnection
+                    ? 'Data saver active — tap to load HD video'
+                    : 'Tap to load HD showcase video'
+                }
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] lg:min-h-[36px] px-3 rounded-full bg-[#0d2433]/90 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
+              >
                 <Play className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline text-[10.5px] font-bold uppercase tracking-wider">
-                {isActuallyPlaying ? 'Pause' : 'Play'}
-              </span>
-            </button>
+                <span className="text-[10.5px] font-bold uppercase tracking-wider">
+                  Load HD Video
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="hero-video-toggle"
+                onClick={handleTogglePlayback}
+                aria-label={isActuallyPlaying ? 'Pause showcase video' : 'Play showcase video'}
+                title={isActuallyPlaying ? 'Pause video' : 'Play video'}
+                className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] lg:min-h-[36px] px-0 sm:px-2.5 rounded-full bg-[#0d2433]/88 hover:bg-[#0d2433] text-white border border-white/30 backdrop-blur-md shadow-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7]"
+              >
+                {isActuallyPlaying ? (
+                  <Pause className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+                ) : (
+                  <Play className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline text-[10.5px] font-bold uppercase tracking-wider">
+                  {isActuallyPlaying ? 'Pause' : 'Play'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -858,21 +912,27 @@ export function HeroShowcase({
             </div>
             <div className="mt-1.5 flex items-center gap-1.5">
               {onOrderProduct && (
-                <button
-                  type="button"
-                  data-testid="hero-bottle-add-btn"
-                  onClick={(e) =>
-                    handleQuickAddSelected(selectedProduct, e.currentTarget)
-                  }
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 min-h-[34px] text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
-                    addedBottleId === selectedProduct.id
-                      ? 'bg-[#16a34a] text-white'
-                      : 'bg-[#27a8ec] hover:bg-white text-[#0d2433]'
-                  }`}
-                >
-                  <ShoppingBag className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  <span>{addedBottleId === selectedProduct.id ? 'Added ✓' : 'Add'}</span>
-                </button>
+                selectedProduct.inStock === false ? (
+                  <span className="inline-flex items-center rounded-lg bg-white/15 border border-white/25 px-2.5 py-1.5 min-h-[34px] text-[10px] font-extrabold uppercase tracking-wider text-white/75">
+                    Out of Stock
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="hero-bottle-add-btn"
+                    onClick={(e) =>
+                      handleQuickAddSelected(selectedProduct, e.currentTarget)
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 min-h-[34px] text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
+                      addedBottleId === selectedProduct.id
+                        ? 'bg-[#16a34a] text-white'
+                        : 'bg-[#27a8ec] hover:bg-white text-[#0d2433]'
+                    }`}
+                  >
+                    <ShoppingBag className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>{addedBottleId === selectedProduct.id ? 'Added ✓' : 'Add'}</span>
+                  </button>
+                )
               )}
               {onQuickView && (
                 <button

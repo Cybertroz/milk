@@ -81,6 +81,10 @@ export interface Product {
   description: string;
   showcaseOrder?: number;
   glowColor?: string;
+  visible?: boolean;
+  inStock?: boolean;
+  isCustom?: boolean;
+  deleted?: boolean;
 }
 
 export interface WholesalePack {
@@ -96,6 +100,9 @@ export interface WholesalePack {
   minCrates: number;
   image: string;
   brand: 'Relish' | 'Limuru Fresh';
+  visible?: boolean;
+  isCustom?: boolean;
+  deleted?: boolean;
 }
 
 export interface CartItem {
@@ -113,6 +120,9 @@ export interface DairyBundle {
   totalKes: number;
   frequencyLabel?: string;
   image: string;
+  visible?: boolean;
+  isCustom?: boolean;
+  deleted?: boolean;
 }
 
 export interface AuthUser {
@@ -286,6 +296,7 @@ export interface CmsGalleryItem {
   caption: string;
   visible: boolean;
   isCustom?: boolean;
+  deleted?: boolean;
 }
 
 export interface CmsMediaArticle {
@@ -298,6 +309,7 @@ export interface CmsMediaArticle {
   image: string;
   visible: boolean;
   isCustom?: boolean;
+  deleted?: boolean;
 }
 
 export interface CmsUploadedImage {
@@ -310,6 +322,8 @@ export interface CmsUploadedImage {
 export interface CmsTrustPromiseItem {
   title: string;
   body: string;
+  visible?: boolean;
+  deleted?: boolean;
 }
 
 export interface CmsPageSectionsContent {
@@ -416,8 +430,25 @@ export interface SiteEditableContent {
   sections?: CmsPageSectionsContent;
   builtInModules?: Partial<Record<BuiltInModuleKey, BuiltInModuleState>>;
   galleryItems: CmsGalleryItem[];
+  deletedGalleryIds?: string[];
   mediaArticles: CmsMediaArticle[];
+  deletedMediaIds?: string[];
+  products?: Product[];
+  deletedProductIds?: string[];
+  wholesalePacks?: WholesalePack[];
+  deletedWholesalePackIds?: string[];
+  bundles?: DairyBundle[];
+  deletedBundleIds?: string[];
   customModules: CustomPageModule[];
   uploadedImages: CmsUploadedImage[];
+}
+
+export interface AuditLogEntry {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  summary: string;
 }
 

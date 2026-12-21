@@ -27,9 +27,7 @@ import type {
 import {
   DELIVERY_ZONES,
   FLAVOUR_TABS,
-  PRODUCTS,
   SIZE_FILTERS,
-  WHOLESALE_PACKS,
   calculateWholesaleQuoteEstimate,
   filterAndSortProducts,
   getCheapestPerLitreIds,
@@ -45,9 +43,15 @@ import { ASSET_IMAGES } from '../content/dairyContent';
 import { auth, saveQuoteToFirestore } from '../lib/firebase';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { useSiteContent } from '../context/SiteContentContext';
-import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
+import {
+  getResolvedPageSections,
+  getVisibleProducts,
+  getVisibleWholesalePacks,
+  isBuiltInModuleVisible,
+} from '../utils/siteContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
 import { SectionPageBreak } from './SectionPageBreak';
+import { PageHeaderBanner } from './PageHeaderBanner';
 import { TiltProductCard } from './TiltProductCard';
 
 const ShopVirtualTour = lazy(() =>
@@ -103,15 +107,17 @@ export function ShopPage({
     setShopMode(initialMode);
   }, [initialMode]);
 
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+
   const filteredProducts = useMemo(
     () =>
-      filterAndSortProducts(PRODUCTS, {
+      filterAndSortProducts(liveProducts, {
         flavour,
         size,
         search,
         sort,
       }),
-    [flavour, size, search, sort]
+    [liveProducts, flavour, size, search, sort]
   );
 
   const bestValueIds = useMemo(
@@ -121,32 +127,27 @@ export function ShopPage({
 
   return (
     <div className="animate-page-in bg-white">
-      {/* Page Header Band */}
-      <section className="bg-[#eef8fe] py-6 sm:py-14">
-        <div className="site-container flex flex-col min-[861px]:flex-row min-[861px]:items-end justify-between gap-4 sm:gap-6">
-          {isBuiltInModuleVisible(siteContent, 'shop-intro') && (
-            <div>
-              <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
-                {shopContent.heading}
-              </h1>
-              <p className="hidden sm:block text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-                {shopContent.description}
-              </p>
-            </div>
-          )}
-
-          {/* Retail vs Quick Order vs Wholesale Switcher */}
-          <div
-            role="tablist"
-            aria-label="Shop ordering mode"
-            className="flex flex-wrap sm:inline-flex w-full sm:w-auto gap-1 rounded-xl border border-[#0a74b5]/25 bg-white p-1 shrink-0 self-start lg:self-auto"
-          >
+      {/* Page Header Band (Deep Ocean Blue + Real Milk Splash) */}
+      <PageHeaderBanner
+        heading={shopContent.heading}
+        description={shopContent.description}
+        hideIntro={!isBuiltInModuleVisible(siteContent, 'shop-intro')}
+        variant="crown"
+        bottomWaveTo="#ffffff"
+        compactMobile
+      >
+        {/* Retail vs Quick Order vs Wholesale Switcher */}
+        <div
+          role="tablist"
+          aria-label="Shop ordering mode"
+          className="grid grid-cols-2 lg:inline-flex lg:flex-nowrap w-full lg:w-auto gap-1.5 lg:gap-1 rounded-xl border border-white/25 bg-white/95 backdrop-blur-sm p-1.5 lg:p-1 shadow-xl shrink-0"
+        >
             <button
               type="button"
               role="tab"
               aria-selected={shopMode === 'retail'}
               onClick={() => setShopMode('retail')}
-              className={`flex-1 sm:flex-initial rounded-lg px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] ${
+              className={`rounded-lg inline-flex items-center justify-center text-center px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider leading-tight transition-colors cursor-pointer min-h-[44px] lg:whitespace-nowrap lg:shrink-0 ${
                 shopMode === 'retail'
                   ? 'bg-[#0d2433] text-white'
                   : 'text-[#0d2433] hover:bg-[#eef8fe]'
@@ -160,7 +161,7 @@ export function ShopPage({
               aria-selected={shopMode === 'quick-order'}
               data-testid="tab-quick-order"
               onClick={() => setShopMode('quick-order')}
-              className={`flex-1 sm:flex-initial rounded-lg inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] ${
+              className={`rounded-lg inline-flex items-center justify-center text-center gap-1 px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider leading-tight transition-colors cursor-pointer min-h-[44px] lg:whitespace-nowrap lg:shrink-0 ${
                 shopMode === 'quick-order'
                   ? 'bg-[#0a74b5] text-white'
                   : 'text-[#0d2433] hover:bg-[#eef8fe]'
@@ -174,7 +175,7 @@ export function ShopPage({
               aria-selected={shopMode === 'virtual-tour'}
               data-testid="tab-virtual-tour"
               onClick={() => setShopMode('virtual-tour')}
-              className={`flex-1 sm:flex-initial rounded-lg inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] whitespace-nowrap shrink-0 ${
+              className={`rounded-lg inline-flex items-center justify-center text-center gap-1.5 px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider leading-tight transition-colors cursor-pointer min-h-[44px] lg:whitespace-nowrap lg:shrink-0 ${
                 shopMode === 'virtual-tour'
                   ? 'bg-[#0a74b5] text-white'
                   : 'text-[#0d2433] hover:bg-[#eef8fe]'
@@ -189,7 +190,7 @@ export function ShopPage({
               aria-selected={shopMode === 'wholesale'}
               data-testid="tab-wholesale"
               onClick={() => setShopMode('wholesale')}
-              className={`w-full sm:w-auto rounded-lg inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] whitespace-nowrap shrink-0 ${
+              className={`rounded-lg inline-flex items-center justify-center text-center gap-1.5 px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider leading-tight transition-colors cursor-pointer min-h-[44px] lg:whitespace-nowrap lg:shrink-0 ${
                 shopMode === 'wholesale'
                   ? 'bg-[#0a74b5] text-white'
                   : 'text-[#0d2433] hover:bg-[#eef8fe]'
@@ -198,16 +199,8 @@ export function ShopPage({
               <Package className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Wholesale &amp; Bulk Quote</span>
             </button>
-          </div>
         </div>
-      </section>
-
-      <SectionPageBreak
-        variant="cream-arch"
-        fromBg="#eef8fe"
-        toBg="#ffffff"
-        ribbonColor="rgba(143, 213, 247, 0.35)"
-      />
+      </PageHeaderBanner>
 
       <div key={shopMode} className="animate-view-fade">
         {shopMode === 'wholesale' ? (
@@ -251,7 +244,7 @@ export function ShopPage({
               <div
                 role="tablist"
                 aria-label="Filter shop by flavour"
-                className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap gap-1.5"
+                className="flex flex-wrap gap-1.5"
               >
                 {FLAVOUR_TABS.map((tab) => {
                   const active = flavour === tab.key;
@@ -277,7 +270,7 @@ export function ShopPage({
               {/* Size Filters + Search + Sort */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
                 <div
-                  className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap items-center gap-1.5"
+                  className="flex flex-wrap items-center gap-1.5"
                   role="group"
                   aria-label="Filter by pack size"
                 >
@@ -375,6 +368,7 @@ export function ShopPage({
                 >
                   {filteredProducts.map((product, idx) => {
                     const isBestValue = bestValueIds.has(product.id);
+                    const isOutOfStock = product.inStock === false;
                     const pricePerLitre = Math.round(getPricePerLitre(product));
                     const isJustAdded = Boolean(recentlyAddedIds[product.id]);
                     return (
@@ -392,11 +386,18 @@ export function ShopPage({
                         />
                         {/* Studio pedestal with slide-up Add to cart */}
                         <div className="relative aspect-[4/5] overflow-hidden">
-                          {isBestValue && (
+                          {isOutOfStock ? (
+                            <span
+                              data-testid={`out-of-stock-badge-${product.id}`}
+                              className="absolute top-3 left-3 z-20 rounded-md bg-[#b91c1c] text-white text-[10px] font-bold uppercase tracking-[0.14em] px-2.5 py-1 shadow-xs"
+                            >
+                              Out of Stock
+                            </span>
+                          ) : isBestValue ? (
                             <span className="absolute top-3 left-3 z-20 rounded-md bg-[#0d2433] text-white text-[10px] font-bold uppercase tracking-[0.16em] px-2.5 py-1 shadow-xs">
                               Best value
                             </span>
-                          )}
+                          ) : null}
 
                           <button
                             type="button"
@@ -417,14 +418,21 @@ export function ShopPage({
                           <div className="hidden lg:flex items-center gap-2 absolute inset-x-0 bottom-0 z-20 p-3 translate-y-full group-hover:translate-y-0 group-focus-within:translate-y-0 transition-transform duration-200 bg-white/95 backdrop-blur-md border-t border-[#c3e8fb]">
                             <button
                               type="button"
-                              onClick={(e) => onAddToCart(product, e.currentTarget)}
-                              className={`btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-2.5 px-3 transition-colors cursor-pointer ${
-                                isJustAdded
-                                  ? 'bg-[#0d2433]'
-                                  : 'bg-[#0a74b5] hover:bg-[#0d2433]'
+                              disabled={isOutOfStock}
+                              onClick={(e) => {
+                                if (!isOutOfStock) onAddToCart(product, e.currentTarget);
+                              }}
+                              className={`flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider py-2.5 px-3 transition-colors ${
+                                isOutOfStock
+                                  ? 'bg-slate-200 text-slate-600 cursor-not-allowed'
+                                  : isJustAdded
+                                    ? 'btn-shine bg-[#0d2433] text-white cursor-pointer'
+                                    : 'btn-shine bg-[#0a74b5] hover:bg-[#0d2433] text-white cursor-pointer'
                               }`}
                             >
-                              {isJustAdded ? (
+                              {isOutOfStock ? (
+                                <span>Out of Stock</span>
+                              ) : isJustAdded ? (
                                 <span>Added ✓</span>
                               ) : (
                                 <>
@@ -483,10 +491,21 @@ export function ShopPage({
                                 </span>
                                 <button
                                   type="button"
+                                  disabled={isOutOfStock}
                                   data-testid={`retail-add-tray-${product.id}`}
-                                  onClick={(e) => onAddToCart(product, e.currentTarget, trayCount)}
-                                  title={`Add 1 tray of ${trayCount} pieces to cart`}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white text-[#0a74b5] font-extrabold uppercase tracking-wider text-[11px] px-2.5 py-1 border border-[#c3e8fb] cursor-pointer transition-colors"
+                                  onClick={(e) => {
+                                    if (!isOutOfStock) onAddToCart(product, e.currentTarget, trayCount);
+                                  }}
+                                  title={
+                                    isOutOfStock
+                                      ? 'Currently out of stock'
+                                      : `Add 1 tray of ${trayCount} pieces to cart`
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-lg font-extrabold uppercase tracking-wider text-[11px] px-2.5 py-1 border transition-colors ${
+                                    isOutOfStock
+                                      ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                      : 'bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white text-[#0a74b5] border-[#c3e8fb] cursor-pointer'
+                                  }`}
                                 >
                                   <Boxes className="w-3 h-3" />
                                   <span>+1 Tray</span>
@@ -499,12 +518,21 @@ export function ShopPage({
                           <div className="mt-3 lg:hidden flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={(e) => onAddToCart(product, e.currentTarget)}
-                              className={`btn-shine flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-white text-xs font-bold uppercase tracking-wider py-3 px-3 min-h-[44px] cursor-pointer ${
-                                isJustAdded ? 'bg-[#0d2433]' : 'bg-[#0a74b5]'
+                              disabled={isOutOfStock}
+                              onClick={(e) => {
+                                if (!isOutOfStock) onAddToCart(product, e.currentTarget);
+                              }}
+                              className={`flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider py-3 px-3 min-h-[44px] ${
+                                isOutOfStock
+                                  ? 'bg-slate-200 text-slate-600 cursor-not-allowed'
+                                  : isJustAdded
+                                    ? 'btn-shine bg-[#0d2433] text-white cursor-pointer'
+                                    : 'btn-shine bg-[#0a74b5] text-white cursor-pointer'
                               }`}
                             >
-                              {isJustAdded ? (
+                              {isOutOfStock ? (
+                                <span>Out of Stock</span>
+                              ) : isJustAdded ? (
                                 <span>Added ✓</span>
                               ) : (
                                 <>
@@ -581,17 +609,28 @@ export function ShopPage({
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          const lala = PRODUCTS.find((p) => p.id === 'lala-plain-1l');
-                          if (lala) onAddToCart(lala, e.currentTarget);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0d2433] hover:bg-[#0a74b5] text-white px-3.5 py-2 min-h-[40px] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Add Lala 1L · KES 160</span>
-                      </button>
+                      {(() => {
+                        const lala = liveProducts.find((p) => p.id === 'lala-plain-1l');
+                        if (!lala) return null;
+                        const lalaOos = lala.inStock === false;
+                        return (
+                          <button
+                            type="button"
+                            disabled={lalaOos}
+                            onClick={(e) => {
+                              if (!lalaOos) onAddToCart(lala, e.currentTarget);
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 min-h-[40px] text-xs font-bold uppercase tracking-wider transition-colors ${
+                              lalaOos
+                                ? 'bg-slate-200 text-slate-600 cursor-not-allowed'
+                                : 'bg-[#0d2433] hover:bg-[#0a74b5] text-white cursor-pointer'
+                            }`}
+                          >
+                            <ShoppingBag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{lalaOos ? 'Out of Stock' : `Add ${lala.size} · KES ${lala.priceKes}`}</span>
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => {
@@ -716,6 +755,12 @@ function WholesaleBulkEstimator({
   recentlyAddedIds?: Record<string, boolean>;
   onBackToRetail: () => void;
 }) {
+  const { siteContent } = useSiteContent();
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+  const liveWholesalePacks = useMemo(
+    () => getVisibleWholesalePacks(siteContent),
+    [siteContent]
+  );
   const [cratesByPack, setCratesByPack] = useState<Record<string, number>>({
     'crate-longlife-500x12': 2,
     'crate-strawberry-500x12': 1,
@@ -738,7 +783,11 @@ function WholesaleBulkEstimator({
     crates,
   }));
 
-  const estimate = calculateWholesaleQuoteEstimate(lineInputs, deliveryZoneId);
+  const estimate = calculateWholesaleQuoteEstimate(
+    lineInputs,
+    deliveryZoneId,
+    liveWholesalePacks
+  );
 
   const adjustCrate = (packId: string, delta: number) => {
     setCratesByPack((prev) => ({
@@ -757,7 +806,7 @@ function WholesaleBulkEstimator({
       notes,
       items: lineInputs.filter((l) => l.crates > 0),
     };
-    const errors = validateBulkQuoteRequest(payload);
+    const errors = validateBulkQuoteRequest(payload, liveWholesalePacks);
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       setSubmitError('');
@@ -832,9 +881,9 @@ function WholesaleBulkEstimator({
         <div className="layout-split-7-5 gap-10 items-start">
           {/* Left 7 cols: Crate/Carton Selector Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            {WHOLESALE_PACKS.map((pack) => {
+            {liveWholesalePacks.map((pack) => {
               const crates = cratesByPack[pack.id] ?? 0;
-              const linkedRetail = PRODUCTS.find((p) => p.id === pack.productId);
+              const linkedRetail = liveProducts.find((p) => p.id === pack.productId);
               return (
                 <TiltProductCard
                   key={pack.id}
@@ -906,7 +955,7 @@ function WholesaleBulkEstimator({
                       </button>
                     </div>
 
-                    {linkedRetail && (
+                    {linkedRetail && linkedRetail.inStock !== false && (
                       <button
                         type="button"
                         onClick={(e) =>
@@ -1501,15 +1550,23 @@ export function QuickViewModal({
           <div className="mt-5 pt-3 border-t border-[#eef8fe]">
             <button
               type="button"
+              disabled={product.inStock === false}
               onClick={(e) => {
+                if (product.inStock === false) return;
                 onAddToCart(product, e.currentTarget, quantity);
                 onClose();
               }}
-              className="btn-shine w-full inline-flex items-center justify-center gap-2 bg-[#0a74b5] hover:bg-[#0d2433] text-white text-xs font-bold uppercase tracking-wider py-4 px-4 transition-colors cursor-pointer"
+              className={`w-full inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider py-4 px-4 transition-colors ${
+                product.inStock === false
+                  ? 'bg-slate-200 text-slate-600 cursor-not-allowed'
+                  : 'btn-shine bg-[#0a74b5] hover:bg-[#0d2433] text-white cursor-pointer'
+              }`}
             >
               <ShoppingBag className="w-4 h-4" aria-hidden="true" />
               <span>
-                Add {quantity} to cart · KES {product.priceKes * quantity}
+                {product.inStock === false
+                  ? 'Currently Out of Stock'
+                  : `Add ${quantity} to cart · KES ${product.priceKes * quantity}`}
               </span>
             </button>
           </div>
@@ -1546,7 +1603,10 @@ function QuickOrderGrid({
   const [flavourFilter, setFlavourFilter] = useState<FlavourKey>('all');
   const [manualAdjusted, setManualAdjusted] = useState<Record<string, boolean>>({});
 
-  const filtered = PRODUCTS.filter((p) => {
+  const { siteContent } = useSiteContent();
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+
+  const filtered = liveProducts.filter((p) => {
     if (flavourFilter !== 'all' && p.flavour !== flavourFilter) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -1557,7 +1617,7 @@ function QuickOrderGrid({
   });
 
   const totalItemsInCart = Object.values(cartQuantities).reduce((a, b) => a + b, 0);
-  const subtotalKes = PRODUCTS.reduce(
+  const subtotalKes = liveProducts.reduce(
     (sum, p) => sum + p.priceKes * (cartQuantities[p.id] ?? 0),
     0
   );
@@ -1697,88 +1757,96 @@ function QuickOrderGrid({
                   )}
 
                   <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="inline-flex items-center bg-[#eef8fe] border border-[#c3e8fb]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
-                          if (qty > 0 && onUpdateQty) {
-                            onUpdateQty(product.id, -1);
-                          }
-                        }}
-                        aria-label={`Decrease ${product.name}`}
-                        className="w-7 h-7 inline-flex items-center justify-center hover:bg-[#dff1fb] text-[#0d2433] cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        max={500}
-                        inputMode="numeric"
-                        aria-label={`Quantity for ${product.name}`}
-                        data-testid={`quick-qty-input-${product.id}`}
-                        value={qty}
-                        onChange={(e) => {
-                          setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
-                          const parsed = parseInt(e.target.value, 10);
-                          const clean = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
-                          if (onSetQty) {
-                            onSetQty(product.id, clean);
-                          } else if (clean > qty) {
-                            onAddToCart(product, e.currentTarget, clean - qty);
-                          }
-                        }}
-                        className="w-11 h-7 text-center text-xs font-bold tabular-nums bg-white border-x border-[#c3e8fb] text-[#0d2433] focus:outline-none focus:ring-1 focus:ring-[#27a8ec]"
-                      />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
-                          onAddToCart(product, e.currentTarget, 1);
-                        }}
-                        aria-label={`Increase ${product.name}`}
-                        className="w-7 h-7 inline-flex items-center justify-center hover:bg-[#dff1fb] text-[#0d2433] cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
+                    {product.inStock === false ? (
+                      <span className="inline-flex items-center rounded-md bg-[#fef2f2] border border-[#fecaca] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#b91c1c]">
+                        Out of Stock
+                      </span>
+                    ) : (
+                      <>
+                        <div className="inline-flex items-center bg-[#eef8fe] border border-[#c3e8fb]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
+                              if (qty > 0 && onUpdateQty) {
+                                onUpdateQty(product.id, -1);
+                              }
+                            }}
+                            aria-label={`Decrease ${product.name}`}
+                            className="w-7 h-7 inline-flex items-center justify-center hover:bg-[#dff1fb] text-[#0d2433] cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            inputMode="numeric"
+                            aria-label={`Quantity for ${product.name}`}
+                            data-testid={`quick-qty-input-${product.id}`}
+                            value={qty}
+                            onChange={(e) => {
+                              setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
+                              const parsed = parseInt(e.target.value, 10);
+                              const clean = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
+                              if (onSetQty) {
+                                onSetQty(product.id, clean);
+                              } else if (clean > qty) {
+                                onAddToCart(product, e.currentTarget, clean - qty);
+                              }
+                            }}
+                            className="w-11 h-7 text-center text-xs font-bold tabular-nums bg-white border-x border-[#c3e8fb] text-[#0d2433] focus:outline-none focus:ring-1 focus:ring-[#27a8ec]"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
+                              onAddToCart(product, e.currentTarget, 1);
+                            }}
+                            aria-label={`Increase ${product.name}`}
+                            className="w-7 h-7 inline-flex items-center justify-center hover:bg-[#dff1fb] text-[#0d2433] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {trayCount !== null && (
-                        <button
-                          type="button"
-                          data-testid={`add-tray-${product.id}`}
-                          onClick={(e) => {
-                            setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
-                            onAddToCart(product, e.currentTarget, trayCount);
-                          }}
-                          title={`Add 1 full tray (${trayCount} pcs) of ${product.name}`}
-                          className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white text-[#0a74b5] border border-[#0a74b5]/40 transition-colors cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Boxes className="w-3 h-3" />
-                          <span>+ 1 Tray ({trayCount})</span>
-                        </button>
-                      )}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {trayCount !== null && (
+                            <button
+                              type="button"
+                              data-testid={`add-tray-${product.id}`}
+                              onClick={(e) => {
+                                setManualAdjusted((prev) => ({ ...prev, [product.id]: true }));
+                                onAddToCart(product, e.currentTarget, trayCount);
+                              }}
+                              title={`Add 1 full tray (${trayCount} pcs) of ${product.name}`}
+                              className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider bg-[#eef8fe] hover:bg-[#0a74b5] hover:text-white text-[#0a74b5] border border-[#0a74b5]/40 transition-colors cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Boxes className="w-3 h-3" />
+                              <span>+ 1 Tray ({trayCount})</span>
+                            </button>
+                          )}
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          if (qty === 0) {
-                            onAddToCart(product, e.currentTarget, 1);
-                          } else if (onOpenCart) {
-                            onOpenCart();
-                          }
-                        }}
-                        className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                          qty > 0
-                            ? 'bg-[#0a74b5] text-white hover:bg-[#0d2433]'
-                            : 'bg-[#0d2433] text-white hover:bg-[#0a74b5]'
-                        }`}
-                      >
-                        {qty > 0 ? `${qty} in basket ✓` : '+ Add'}
-                      </button>
-                    </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              if (qty === 0) {
+                                onAddToCart(product, e.currentTarget, 1);
+                              } else if (onOpenCart) {
+                                onOpenCart();
+                              }
+                            }}
+                            className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                              qty > 0
+                                ? 'bg-[#0a74b5] text-white hover:bg-[#0d2433]'
+                                : 'bg-[#0d2433] text-white hover:bg-[#0a74b5]'
+                            }`}
+                          >
+                            {qty > 0 ? `${qty} in basket ✓` : '+ Add'}
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

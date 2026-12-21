@@ -17,10 +17,11 @@ import {
 } from 'lucide-react';
 import type { AuthUser, OrderReceipt } from '../types/dairy.ts';
 import {
-  PRODUCTS,
   buildWhatsAppTrackOrderUrl,
   getTrayPieceCount,
 } from '../utils/catalog.ts';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getVisibleProducts } from '../utils/siteContent';
 import {
   clearOrderHistory,
   getStoredOrderHistory,
@@ -55,6 +56,7 @@ export function UserProfileModal({
   onGoShop,
   onOrdersCleared,
 }: UserProfileModalProps) {
+  const { siteContent } = useSiteContent();
   const [orders, setOrders] = useState<OrderReceipt[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersSyncLabel, setOrdersSyncLabel] = useState('');
@@ -160,7 +162,7 @@ export function UserProfileModal({
     const itemsToAdd: Array<{ productId: string; quantity: number }> = [];
     for (const item of order.items) {
       // Find matching product by name and size
-      const found = PRODUCTS.find(
+      const found = getVisibleProducts(siteContent).find(
         (p) =>
           p.size === item.size &&
           (p.name.toLowerCase() === item.name.toLowerCase() ||

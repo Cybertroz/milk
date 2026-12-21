@@ -12,13 +12,15 @@ import {
 import { ABOUT_NAV_ITEMS } from '../content/dairyContent';
 import type { AuthUser, FlavourKey, PageRoute, Product } from '../types/dairy';
 import {
-  PRODUCTS,
   getFlavourAccentColor,
   getFlavourCardGroups,
 } from '../utils/catalog';
 import { buildHashUrl } from '../utils/routing';
 import { useSiteContent } from '../context/SiteContentContext';
-import { getResolvedPageSections } from '../utils/siteContent';
+import {
+  getResolvedPageSections,
+  getVisibleProducts,
+} from '../utils/siteContent';
 import { LimuruDairyLogo, ResilientImage } from './BrandMark';
 
 interface HeaderProps {
@@ -83,21 +85,25 @@ export function Header({
   const shopHoverOpenedAtRef = useRef<number>(0);
   const prevCartCountRef = useRef(cartCount);
 
-  const flavourGroups = useMemo(() => getFlavourCardGroups(PRODUCTS, 'all'), []);
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+  const flavourGroups = useMemo(
+    () => getFlavourCardGroups(liveProducts, 'all'),
+    [liveProducts]
+  );
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) {
-      return PRODUCTS.filter((p) => p.size === '500ml').slice(0, 5);
+      return liveProducts.filter((p) => p.size === '500ml').slice(0, 5);
     }
-    return PRODUCTS.filter(
+    return liveProducts.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.flavourLabel.toLowerCase().includes(q) ||
         p.size.toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q)
     ).slice(0, 6);
-  }, [searchQuery]);
+  }, [searchQuery, liveProducts]);
 
   const matchingPages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -233,7 +239,7 @@ export function Header({
       />
 
       <div className="site-container">
-        <div className="flex flex-nowrap md:flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 xl:gap-x-2.5 gap-y-1 py-1.5 sm:py-2 xl:h-[62px] xl:py-0">
+        <div className="flex flex-nowrap md:flex-wrap lg:flex-nowrap items-center justify-between gap-x-1.5 lg:gap-x-2 xl:gap-x-2.5 gap-y-1 py-1.5 sm:py-2 lg:h-[62px] lg:py-0">
           {/* Left: Clean Cooperative Logo */}
           <a
             href="#home"
@@ -255,8 +261,8 @@ export function Header({
             className={`${
               mobileMenuOpen
                 ? 'grid grid-cols-2 gap-1.5 absolute left-0 right-0 top-full z-50 bg-[#072a44]/98 backdrop-blur-xl px-4 pt-3 pb-4 border-t border-white/15 shadow-[0_24px_54px_-14px_rgba(5,22,36,0.6)]'
-                : 'hidden md:flex md:items-center md:justify-between md:w-full xl:w-auto xl:justify-center xl:gap-1 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-1'
-            } order-3 xl:order-2 max-h-[75dvh] md:max-h-none overflow-y-auto md:overflow-visible`}
+                : 'hidden md:flex md:items-center md:justify-between md:w-full lg:w-auto lg:justify-center lg:gap-0.5 xl:gap-1 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-1'
+            } order-3 lg:order-2 max-h-[75dvh] md:max-h-none overflow-y-auto md:overflow-visible`}
           >
             <a
               href="#home"
@@ -277,7 +283,7 @@ export function Header({
                   : 'text-white/90 hover:bg-white/15 hover:text-white'
               }`}
               onMouseEnter={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
                   if (!aboutMenuOpen) {
                     hoverOpenedAtRef.current = Date.now();
                   }
@@ -287,7 +293,7 @@ export function Header({
                 }
               }}
               onMouseLeave={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
                   setAboutMenuOpen(false);
                 }
               }}
@@ -394,7 +400,7 @@ export function Header({
                   : 'text-white/90 hover:bg-white/15 hover:text-white'
               }`}
               onMouseEnter={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
                   if (!shopMenuOpen) {
                     shopHoverOpenedAtRef.current = Date.now();
                   }
@@ -404,7 +410,7 @@ export function Header({
                 }
               }}
               onMouseLeave={() => {
-                if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
                   setShopMenuOpen(false);
                 }
               }}
@@ -599,7 +605,7 @@ export function Header({
           </nav>
 
           {/* Right: Interactive Search Toggle, Profile, Cart & Mobile Toggle */}
-          <div className="order-2 xl:order-3 flex items-center gap-1.5 shrink-0">
+          <div className="order-2 lg:order-3 flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               data-testid="header-search-toggle"
@@ -647,7 +653,7 @@ export function Header({
                     />
                   )}
                 </span>
-                <span className="hidden min-[520px]:inline xl:inline max-w-[84px] truncate whitespace-nowrap">
+                <span className="hidden min-[520px]:inline lg:hidden xl:inline max-w-[84px] truncate whitespace-nowrap">
                   {authUser ? authUser.displayName.split(' ')[0] : 'My Orders'}
                 </span>
                 {orderCount > 0 && (
@@ -669,7 +675,7 @@ export function Header({
               className="btn-shine inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#27a8ec] hover:bg-white text-[#0d2433] px-2.5 xl:px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] shadow-[0_8px_20px_-8px_rgba(13,36,51,0.4)] hover:-translate-y-0.5 transition-all cursor-pointer min-h-[38px] sm:min-h-[36px] whitespace-nowrap"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#0d2433]" aria-hidden="true" />
-              <span className="hidden sm:inline tabular-nums">
+              <span className="hidden sm:inline lg:hidden xl:inline tabular-nums">
                 {cartCount > 0 && cartSubtotalKes > 0
                   ? `KES ${cartSubtotalKes}`
                   : 'Cart'}

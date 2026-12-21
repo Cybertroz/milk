@@ -16,6 +16,7 @@ import { resolveAssetUrl } from '../utils/wpConfig';
 import { ResilientImage } from './BrandMark';
 import { CustomModulesSection } from './CustomModulesSection';
 import { SectionPageBreak } from './SectionPageBreak';
+import { MilkFlowDivider, PageHeaderBanner } from './PageHeaderBanner';
 import { useSiteContent } from '../context/SiteContentContext';
 import { isBuiltInModuleVisible } from '../utils/siteContent';
 
@@ -96,31 +97,18 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
 
   return (
     <div data-testid="about-page" className="animate-page-in">
-      {/* Opening Band (Pale Sky) */}
+      {/* Opening Band (Deep Ocean Blue + Real Milk Splash) */}
       {isBuiltInModuleVisible(siteContent, 'about-intro') && (
-        <section className="bg-[#eef8fe] py-10 sm:py-14 lg:py-16">
-          <div className="site-container">
-            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#0a74b5]">
-              Limuru Dairy Farmers’ Co-operative Society Ltd.
-            </div>
-            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433] mt-2">
-              About Us
-            </h1>
-            <p className="text-base sm:text-xl font-medium leading-relaxed text-[#0d2433]/90 mt-6 max-w-3xl">
-              {siteContent.about.intro}
-            </p>
-          </div>
-        </section>
+        <PageHeaderBanner
+          eyebrow="Limuru Dairy Farmers’ Co-operative Society Ltd."
+          heading="About Us"
+          description={siteContent.about.intro}
+          variant="crown"
+          bottomWaveTo="#ffffff"
+        />
       )}
 
       <CustomModulesSection page="about" placement="top" onNavigate={onNavigate} />
-
-      <SectionPageBreak
-        variant="cream-arch"
-        fromBg="#eef8fe"
-        toBg="#ffffff"
-        ribbonColor="rgba(143, 213, 247, 0.35)"
-      />
 
       {/* 1. Manager's Message (White - First section in About Us) */}
       <section id="managers-message" className="scroll-mt-36 lg:scroll-mt-24 bg-white py-12 sm:py-16 lg:py-20">
@@ -134,21 +122,21 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
 
           <div className="mt-10 layout-split-5-7 gap-10 items-center">
             <div>
-              <div className="bg-[#eef8fe] rounded-2xl p-3 border border-[#c3e8fb] shadow-[0_20px_50px_-24px_rgba(13,36,51,0.16)]">
+              <div className="bg-[#d6ebf8] rounded-2xl p-3 border border-[#7ec8f2] shadow-[0_20px_50px_-24px_rgba(10,74,120,0.22)]">
                 <ResilientImage
                   src={siteContent.about.managerImage}
                   alt={siteContent.about.managerImageAlt}
                   loading="lazy"
                   className="w-full rounded-xl aspect-[4/3] object-cover object-[50%_18%]"
                 />
-                <div className="pt-3 px-1 text-xs font-semibold text-[#0d2433]/70">
+                <div className="pt-3 px-1 text-xs font-semibold text-[#0d2433]/80">
                   {siteContent.about.managerCaption}
                 </div>
               </div>
             </div>
 
             <div className="space-y-4">
-              <blockquote className="bg-[#eef8fe]/60 border border-[#c3e8fb] p-5 text-lg sm:text-xl font-semibold text-[#0d2433] leading-relaxed">
+              <blockquote className="bg-[#d8eefb] border border-[#7ec8f2] rounded-xl p-5 text-lg sm:text-xl font-semibold text-[#0d2433] leading-relaxed">
                 {siteContent.about.managerQuote}
               </blockquote>
               {siteContent.about.managerParagraphs.map((para, idx) => (
@@ -167,16 +155,10 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
         </div>
       </section>
 
-      <SectionPageBreak
-        variant="horizon-wave"
-        fromBg="#ffffff"
-        toBg="#eef8fe"
-        ribbonColor="rgba(143, 213, 247, 0.34)"
-        printBreakBefore
-      />
+      <MilkFlowDivider toBg="#d4e9f7" />
 
-      {/* 2. Who We Are (Pale Sky) */}
-      <section id="who-we-are" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
+      {/* 2. Who We Are (Rich Highland Blue) */}
+      <section id="who-we-are" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#d4e9f7] py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <h2 className="heading-underline fluid-h2 font-bold tracking-tight text-[#0d2433]">
             {siteContent.about.whoWeAreHeading}
@@ -217,9 +199,9 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
 
       <SectionPageBreak
         variant="cream-arch"
-        fromBg="#eef8fe"
+        fromBg="#d4e9f7"
         toBg="#ffffff"
-        ribbonColor="rgba(143, 213, 247, 0.34)"
+        ribbonColor="rgba(10, 116, 181, 0.24)"
       />
 
       {/* 2. Vision, Mission & Interactive Core Values (White) */}
@@ -254,19 +236,19 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                 </div>
               </div>
 
-              <div className="bg-[#eef8fe] p-6 sm:p-9 border border-[#c3e8fb] flex flex-col justify-between">
+              <div className="bg-[#d4e9f7] p-6 sm:p-9 border border-[#7ec8f2] flex flex-col justify-between">
                 <div>
-                  <div className="text-xs font-semibold tracking-wide text-[#0a74b5]">
+                  <div className="text-xs font-semibold tracking-wide text-[#07588c]">
                     {MISSION_STATEMENT.eyebrow}
                   </div>
-                  <p className="text-xs sm:text-sm text-[#1b394d] mt-2 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[#0d2433]/85 mt-2 leading-relaxed">
                     {MISSION_STATEMENT.lead}
                   </p>
                   <p className="text-base sm:text-lg font-semibold text-[#0d2433] mt-5 leading-relaxed">
                     {siteContent.about.missionStatement}
                   </p>
                 </div>
-                <div className="mt-8 pt-4 border-t border-[#c3e8fb] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#0a74b5] font-semibold">
+                <div className="mt-8 pt-4 border-t border-[#0a74b5]/25 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#07588c] font-semibold">
                   <span>Sustainable Milk</span>
                   <span aria-hidden="true">·</span>
                   <span>Value Addition</span>
@@ -300,7 +282,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
                     className={`text-left p-5 sm:p-6 border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a74b5] ${
                       isSelected
                         ? 'bg-[#0d2433] text-white border-[#0d2433] shadow-[0_14px_32px_-16px_rgba(13,36,51,0.35)]'
-                        : 'bg-[#eef8fe]/65 text-[#0d2433] border-[#c3e8fb] hover:bg-[#eef8fe]'
+                        : 'bg-[#d9edf9] text-[#0d2433] border-[#8cc9ee] hover:bg-[#c8e4f6]'
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-2">
@@ -333,7 +315,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
 
             <div
               data-testid="core-value-spotlight"
-              className="bg-[#f4faff] border border-[#c3e8fb] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="bg-[#ddeef9] border border-[#8cc9ee] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
               <div className="space-y-1 max-w-3xl">
                 <div className="text-xs font-semibold text-[#0a74b5]">
@@ -354,12 +336,12 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
       <SectionPageBreak
         variant="horizon-wave"
         fromBg="#ffffff"
-        toBg="#eef8fe"
-        ribbonColor="rgba(39, 168, 236, 0.24)"
+        toBg="#d4e9f7"
+        ribbonColor="rgba(10, 116, 181, 0.24)"
       />
 
-      {/* 3. From Farm to Cup (Pale Sky) */}
-      <section id="farm-to-cup" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#eef8fe] py-12 sm:py-16 lg:py-20">
+      {/* 3. From Farm to Cup (Rich Highland Blue) */}
+      <section id="farm-to-cup" className="cv-section scroll-mt-36 lg:scroll-mt-24 bg-[#d4e9f7] py-12 sm:py-16 lg:py-20">
         <div className="site-container">
           <div className="mb-8 sm:mb-10 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
@@ -550,9 +532,9 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
 
       <SectionPageBreak
         variant="cream-arch"
-        fromBg="#eef8fe"
+        fromBg="#d4e9f7"
         toBg="#ffffff"
-        ribbonColor="rgba(143, 213, 247, 0.34)"
+        ribbonColor="rgba(10, 116, 181, 0.24)"
       />
 
       {/* 4. Strategic Partnerships Interactive Timeline 1962–2025 (White) */}

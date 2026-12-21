@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import compression from 'compression';
 import type {
+  AuditLogEntry,
   BulkQuoteLineInput,
   BulkQuoteRequest,
   CheckoutFormData,
@@ -37,6 +38,8 @@ import {
   sanitizeTextInput,
 } from './src/utils/security.ts';
 import {
+  clearDarajaTokenCache,
+  fetchDarajaAccessToken,
   initiateDarajaStkPush,
   parseDarajaStkCallback,
   queryDarajaStkStatus,
@@ -65,6 +68,7 @@ import {
   type StoredQuoteRecord,
 } from './src/utils/serverSecurity.ts';
 import {
+  clearSmtpTransporterCache,
   resolveSmtpConfig,
   sendVerificationOtpEmail,
 } from './src/utils/mailer.ts';
@@ -87,10 +91,21 @@ import {
 import {
   createDefaultSiteContent,
   createFactorySiteContent,
+  getVisibleProducts,
+  getVisibleWholesalePacks,
   mergeSiteContentWithOverrides,
   sanitizeSiteContentInput,
   validateUploadedImageDataUrl,
 } from './src/utils/siteContent.ts';
+import {
+  buildIntegrationsEnvOverlay,
+  createAuditLogEntry,
+  maskIntegrationsForClient,
+  mergeIntegrationsUpdate,
+  readEncryptedIntegrations,
+  writeEncryptedIntegrations,
+  type StoredIntegrationsConfig,
+} from './src/utils/adminVault.ts';
 
 interface NewsletterSubscriber {
   email: string;
@@ -103,6 +118,7 @@ interface StoreData {
   newsletter: NewsletterSubscriber[];
   farmerRequests: FarmerServiceRequestRecord[];
   inquiries: ContactInquiryRecord[];
+  auditLog?: AuditLogEntry[];
   adminCredentialHash?: string;
   siteContent?: SiteEditableContent;
 }
@@ -120,9 +136,49 @@ const PORT = Number(process.env.PORT) || 3000;
 const MAX_STORED_ORDERS = 2000;
 const MAX_STORED_QUOTES = 2000;
 const MAX_STORED_NEWSLETTER = 5000;
+const MAX_AUDIT_LOG = 250;
 
 const ALLOWED_PRODUCT_IDS = new Set(PRODUCTS.map((p) => p.id));
 const ALLOWED_PACK_IDS = new Set(WHOLESALE_PACKS.map((p) => p.id));
+
+let cachedIntegrations: StoredIntegrationsConfig | null = null;
+let cachedIntegrationsAt = 0;
+const INTEGRATIONS_CACHE_MS = 10_000;
+
+async function getSavedIntegrations(forceRefresh = false): Promise<StoredIntegrationsConfig> {
+  const now = Date.now();
+  if (!forceRefresh && cachedIntegrations && now - cachedIntegrationsAt < INTEGRATIONS_CACHE_MS) {
+    return cachedIntegrations;
+  }
+  const loaded = await readEncryptedIntegrations(DATA_DIR);
+  cachedIntegrations = loaded;
+  cachedIntegrationsAt = now;
+  return loaded;
+}
+
+function invalidateIntegrationsCache(): void {
+  cachedIntegrations = null;
+  cachedIntegrationsAt = 0;
+  clearDarajaTokenCache();
+  clearSmtpTransporterCache();
+}
+
+async function getRuntimeEnv(forceRefresh = false): Promise<NodeJS.ProcessEnv> {
+  const saved = await getSavedIntegrations(forceRefresh);
+  return buildIntegrationsEnvOverlay(saved, process.env);
+}
+
+function appendAudit(
+  store: StoreData,
+  actor: string,
+  action: string,
+  target: string,
+  summary: string
+): void {
+  const entry = createAuditLogEntry(actor, action, target, summary);
+  const existing = Array.isArray(store.auditLog) ? store.auditLog : [];
+  store.auditLog = [entry, ...existing].slice(0, MAX_AUDIT_LOG);
+}
 
 const writeLimiter = new SlidingWindowRateLimiter({
   windowMs: 5 * 60_000,
@@ -241,6 +297,7 @@ async function ensureStoreFile(): Promise<StoreData> {
       newsletter: Array.isArray(parsed.newsletter) ? parsed.newsletter : [],
       farmerRequests: Array.isArray(parsed.farmerRequests) ? parsed.farmerRequests : [],
       inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+      auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog.slice(0, MAX_AUDIT_LOG) : [],
       adminCredentialHash:
         typeof parsed.adminCredentialHash === 'string'
           ? parsed.adminCredentialHash
@@ -257,6 +314,7 @@ async function ensureStoreFile(): Promise<StoreData> {
       newsletter: [],
       farmerRequests: [],
       inquiries: [],
+      auditLog: [],
     };
     await atomicWriteJson(STORE_PATH, initial);
     return initial;
@@ -411,7 +469,10 @@ function enforceRateLimit(limiter: SlidingWindowRateLimiter) {
   };
 }
 
-function sanitizeBulkQuoteLines(rawItems: unknown): {
+function sanitizeBulkQuoteLines(
+  rawItems: unknown,
+  allowedIds: Set<string> = ALLOWED_PACK_IDS
+): {
   lines: BulkQuoteLineInput[];
   hasInvalidPack: boolean;
 } {
@@ -425,7 +486,7 @@ function sanitizeBulkQuoteLines(rawItems: unknown): {
       return { lines: [], hasInvalidPack: true };
     }
     const item = entry as { packId?: unknown; crates?: unknown };
-    if (typeof item.packId !== 'string' || !ALLOWED_PACK_IDS.has(item.packId)) {
+    if (typeof item.packId !== 'string' || !allowedIds.has(item.packId)) {
       return { lines: [], hasInvalidPack: true };
     }
     if (typeof item.crates !== 'number' && typeof item.crates !== 'string') {
@@ -602,6 +663,7 @@ app.post(
           updatedBy: adminActor.actor,
         };
         store.siteContent = nextContent;
+        appendAudit(store, adminActor.actor, 'upload_image', record.id, `Uploaded image "${cleanLabel}".`);
         return nextContent;
       });
       const writtenToCode = await syncSiteContentToCodeFile(updatedSiteContent);
@@ -651,6 +713,16 @@ app.put(
           version: baseVersion + 1,
         };
         store.siteContent = nextContent;
+        const prodCount = nextContent.products?.length ?? 0;
+        const packCount = nextContent.wholesalePacks?.length ?? 0;
+        const bundleCount = nextContent.bundles?.length ?? 0;
+        appendAudit(
+          store,
+          adminActor.actor,
+          'update_site_content',
+          `v${nextContent.version}`,
+          `Saved site content (${prodCount} products, ${packCount} wholesale packs, ${bundleCount} bundles).`
+        );
         return nextContent;
       });
       const writtenToCode = await syncSiteContentToCodeFile(saved);
@@ -675,12 +747,45 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'limuru-dairy-api' });
 });
 
+// Dynamic subdomain-aware robots.txt (never lists private admin routes)
+app.get('/robots.txt', (req, res) => {
+  const origin = getRequestPublicOrigin(req) || 'https://www.limurudairy.co.ke';
+  res.type('text/plain').send(
+    `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`
+  );
+});
+
+// Dynamic subdomain-aware sitemap.xml
+app.get('/sitemap.xml', (req, res) => {
+  const origin = getRequestPublicOrigin(req) || 'https://www.limurudairy.co.ke';
+  const routes: Array<{ path: string; priority: string }> = [
+    { path: '/', priority: '1.0' },
+    { path: '/shop', priority: '0.9' },
+    { path: '/about', priority: '0.8' },
+    { path: '/farmer-services', priority: '0.8' },
+    { path: '/gallery', priority: '0.6' },
+    { path: '/media', priority: '0.6' },
+  ];
+  const entries = routes
+    .map(
+      (r) =>
+        `  <url>\n    <loc>${origin}${r.path}</loc>\n    <priority>${r.priority}</priority>\n  </url>`
+    )
+    .join('\n');
+  res
+    .type('application/xml')
+    .send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`
+    );
+});
+
 // Public-safe capability summary (booleans only, never exposes secrets)
-app.get('/api/system/capabilities', (req, res) => {
-  const smtp = resolveSmtpConfig();
-  const mpesa = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+app.get('/api/system/capabilities', async (req, res) => {
+  const runtimeEnv = await getRuntimeEnv();
+  const smtp = resolveSmtpConfig(runtimeEnv);
+  const mpesa = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
   const higgsfield = resolveHiggsfieldConfig(process.env);
-  const notifConfig = resolveNotificationConfig(process.env);
+  const notifConfig = resolveNotificationConfig(runtimeEnv);
   return res.json({
     smtpConfigured: smtp.configured,
     mpesaConfigured: mpesa.isConfigured,
@@ -702,11 +807,12 @@ async function notifyAndPersistOrderEvent(
   const current = store.orders.find((o) => o.orderNumber === orderNumber);
   if (!current) return null;
 
+  const runtimeEnv = await getRuntimeEnv();
   const publicBefore = toPublicOrderReceipt(current);
   const { events, whatsappTrackUrl } = await dispatchAutomatedOrderNotifications(
     publicBefore,
     trigger,
-    { appUrl }
+    { appUrl, env: runtimeEnv }
   );
 
   const updatedPublic = await updateStore((latestStore) => {
@@ -754,10 +860,12 @@ app.post(
     }
 
     const { code, expiresInMinutes } = emailOtpStore.issue(cleanEmail);
+    const runtimeEnv = await getRuntimeEnv();
     const mailResult = await sendVerificationOtpEmail(
       cleanEmail,
       code,
-      expiresInMinutes
+      expiresInMinutes,
+      runtimeEnv
     );
 
     return res.json({
@@ -829,11 +937,25 @@ app.post(
         form?: Partial<CheckoutFormData>;
       };
 
-      const cleanCart = sanitizeCartItemsClient(body.cart, ALLOWED_PRODUCT_IDS);
+      const currentStoreForCatalog = await readStore();
+      const liveCatalog = getVisibleProducts(currentStoreForCatalog.siteContent);
+      const allowedLiveProductIds = new Set(liveCatalog.map((p) => p.id));
+      const cleanCart = sanitizeCartItemsClient(
+        body.cart,
+        allowedLiveProductIds.size > 0 ? allowedLiveProductIds : ALLOWED_PRODUCT_IDS
+      );
       if (cleanCart.length === 0) {
         return res
           .status(400)
           .json({ error: 'Your basket is empty or contains invalid products.' });
+      }
+      const outOfStockItem = cleanCart
+        .map((entry) => liveCatalog.find((p) => p.id === entry.productId))
+        .find((p) => p && p.inStock === false);
+      if (outOfStockItem) {
+        return res.status(400).json({
+          error: `${outOfStockItem.name} (${outOfStockItem.size}) is currently out of stock.`,
+        });
       }
 
       const rawForm =
@@ -900,9 +1022,11 @@ app.post(
       const { lookupToken, lookupTokenHash } = createLookupCredentials();
 
       const receipt = await updateStore((store) => {
+        const liveProducts = getVisibleProducts(store.siteContent);
         const created = createOrderReceipt(cleanCart, cleanForm, {
           persisted: true,
           orderNumber: generateSecureOrderNumber(),
+          catalogProducts: liveProducts.length > 0 ? liveProducts : PRODUCTS,
         });
         created.statusUpdatedAt = new Date().toISOString();
         store.orders.unshift({ ...created, lookupTokenHash });
@@ -1113,8 +1237,8 @@ app.post(
 );
 
 // Real-Time WhatsApp Business Cloud API Bot Webhook (Meta Verification Challenge)
-app.get('/api/whatsapp/webhook', enforceRateLimit(lookupLimiter), (req, res) => {
-  const config = resolveNotificationConfig(process.env);
+app.get('/api/whatsapp/webhook', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const config = resolveNotificationConfig(await getRuntimeEnv());
   const mode = String(req.query['hub.mode'] || '');
   const token = String(req.query['hub.verify_token'] || '');
   const challenge = sanitizeTextInput(req.query['hub.challenge'], 128);
@@ -1133,7 +1257,7 @@ app.get('/api/whatsapp/webhook', enforceRateLimit(lookupLimiter), (req, res) => 
 // Real-Time WhatsApp Business Cloud API Incoming Customer Tracking Bot
 app.post('/api/whatsapp/webhook', enforceRateLimit(writeLimiter), requireJsonBody, async (req, res) => {
   try {
-    const config = resolveNotificationConfig(process.env);
+    const config = resolveNotificationConfig(await getRuntimeEnv());
     if (config.whatsappProvider === 'meta_cloud' && !config.waAppSecret) {
       return res.status(403).json({ error: 'WhatsApp webhook signature secret is required.' });
     }
@@ -1228,8 +1352,9 @@ function getRequestPublicOrigin(req: Request): string | undefined {
 }
 
 // Public-safe M-Pesa capability descriptor (never returns secrets)
-app.get('/api/mpesa/config', (req, res) => {
-  const mpesaConfig = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+app.get('/api/mpesa/config', async (req, res) => {
+  const runtimeEnv = await getRuntimeEnv();
+  const mpesaConfig = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
   return res.json({
     configured: mpesaConfig.isConfigured,
     env: mpesaConfig.env,
@@ -1259,11 +1384,25 @@ app.post(
         form?: Partial<CheckoutFormData>;
       };
 
-      const cleanCart = sanitizeCartItemsClient(body.cart, ALLOWED_PRODUCT_IDS);
+      const currentStoreForMpesa = await readStore();
+      const liveMpesaCatalog = getVisibleProducts(currentStoreForMpesa.siteContent);
+      const allowedMpesaProductIds = new Set(liveMpesaCatalog.map((p) => p.id));
+      const cleanCart = sanitizeCartItemsClient(
+        body.cart,
+        allowedMpesaProductIds.size > 0 ? allowedMpesaProductIds : ALLOWED_PRODUCT_IDS
+      );
       if (cleanCart.length === 0) {
         return res
           .status(400)
           .json({ error: 'Your basket is empty or contains invalid products.' });
+      }
+      const outOfStockMpesaItem = cleanCart
+        .map((entry) => liveMpesaCatalog.find((p) => p.id === entry.productId))
+        .find((p) => p && p.inStock === false);
+      if (outOfStockMpesaItem) {
+        return res.status(400).json({
+          error: `${outOfStockMpesaItem.name} (${outOfStockMpesaItem.size}) is currently out of stock.`,
+        });
       }
 
       const rawForm =
@@ -1327,9 +1466,10 @@ app.post(
       const baseReceipt = createOrderReceipt(cleanCart, cleanForm, {
         persisted: true,
         orderNumber,
+        catalogProducts: liveMpesaCatalog.length > 0 ? liveMpesaCatalog : PRODUCTS,
       });
 
-      const mpesaConfig = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+      const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
       const { lookupToken, lookupTokenHash } = createLookupCredentials();
 
       let checkoutRequestId = '';
@@ -1411,7 +1551,7 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
       return res.status(400).json({ error: 'Invalid order reference.' });
     }
 
-    const mpesaConfig = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+    const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
     if (!verifyMpesaCallbackToken(orderNumber, req.query.sig, mpesaConfig.callbackSecret)) {
       return res.status(403).json({ error: 'Invalid callback signature.' });
     }
@@ -1505,7 +1645,7 @@ app.get(
         return res.status(404).json({ error: 'Order could not be verified.' });
       }
 
-      const mpesaConfig = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+      const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
 
       if (
         found.paymentStatus === 'pending' &&
@@ -1578,7 +1718,7 @@ app.post(
         return res.status(403).json({ error: 'Invalid request origin.' });
       }
 
-      const mpesaConfig = resolveMpesaConfig(process.env, getRequestPublicOrigin(req));
+      const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
       if (mpesaConfig.isConfigured) {
         return res.status(403).json({
           error: 'Sandbox simulator is disabled while Safaricom Daraja credentials are active.',
@@ -1677,7 +1817,13 @@ app.post(
         return res.status(400).json({ error: 'Please select a valid delivery zone.' });
       }
 
-      const { lines: cleanItems, hasInvalidPack } = sanitizeBulkQuoteLines(body.items);
+      const quoteStore = await readStore();
+      const livePacks = getVisibleWholesalePacks(quoteStore.siteContent);
+      const allowedLivePackIds = new Set(livePacks.map((p) => p.id));
+      const { lines: cleanItems, hasInvalidPack } = sanitizeBulkQuoteLines(
+        body.items,
+        allowedLivePackIds.size > 0 ? allowedLivePackIds : ALLOWED_PACK_IDS
+      );
       if (hasInvalidPack) {
         return res.status(400).json({
           error: 'One or more selected wholesale packs are unrecognized.',
@@ -1695,7 +1841,7 @@ app.post(
         items: cleanItems,
       };
 
-      const validationErrors = validateBulkQuoteRequest(cleanPayload);
+      const validationErrors = validateBulkQuoteRequest(cleanPayload, livePacks);
       if (Object.keys(validationErrors).length > 0) {
         return res.status(400).json({
           error: 'Please review the bulk quote form.',
@@ -1706,9 +1852,11 @@ app.post(
       const { lookupToken, lookupTokenHash } = createLookupCredentials();
 
       const quote = await updateStore((store) => {
+        const currentLivePacks = getVisibleWholesalePacks(store.siteContent);
         const estimate = calculateWholesaleQuoteEstimate(
           cleanPayload.items,
-          cleanPayload.deliveryZoneId
+          cleanPayload.deliveryZoneId,
+          currentLivePacks
         );
         const created = {
           quoteNumber: generateSecureQuoteNumber(),
@@ -2159,6 +2307,13 @@ app.patch(
       target.status = rawStatus;
       target.statusUpdatedAt = new Date().toISOString();
       if (est) target.estimatedDelivery = est;
+      appendAudit(
+        store,
+        adminActor.actor,
+        'update_order_status',
+        orderNumber,
+        `Updated order status to "${rawStatus}".`
+      );
       return toPublicOrderReceipt(target);
     });
 
@@ -2205,6 +2360,13 @@ app.patch(
       const target = store.farmerRequests.find((r) => r.requestId === requestId);
       if (!target) return null;
       target.status = rawStatus;
+      appendAudit(
+        store,
+        adminActor.actor,
+        'update_farmer_request',
+        requestId,
+        `Updated farmer service request status to "${rawStatus}".`
+      );
       return target;
     });
 
@@ -2240,6 +2402,13 @@ app.patch(
       const target = store.inquiries.find((i) => i.inquiryId === inquiryId);
       if (!target) return null;
       target.status = rawStatus;
+      appendAudit(
+        store,
+        adminActor.actor,
+        'update_inquiry',
+        inquiryId,
+        `Marked inquiry status as "${rawStatus}".`
+      );
       return target;
     });
 
@@ -2247,6 +2416,183 @@ app.patch(
       return res.status(404).json({ error: 'Inquiry not found.' });
     }
     return res.json({ inquiry: updated });
+  }
+);
+
+app.delete(
+  '/api/admin/orders/:orderNumber',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const orderNumber = String(req.params.orderNumber || '').trim().toUpperCase();
+    if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
+      return res.status(400).json({ error: 'Invalid order reference format.' });
+    }
+    const removed = await updateStore((store) => {
+      const idx = store.orders.findIndex((o) => o.orderNumber === orderNumber);
+      if (idx === -1) return false;
+      store.orders.splice(idx, 1);
+      appendAudit(store, adminActor.actor, 'delete_order', orderNumber, `Deleted order ${orderNumber}.`);
+      return true;
+    });
+    if (!removed) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+    return res.json({ ok: true, orderNumber });
+  }
+);
+
+app.delete(
+  '/api/admin/quotes/:quoteNumber',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const quoteNumber = String(req.params.quoteNumber || '').trim().toUpperCase();
+    if (!/^LDQ-\d{4,8}$/.test(quoteNumber)) {
+      return res.status(400).json({ error: 'Invalid quote reference format.' });
+    }
+    const removed = await updateStore((store) => {
+      const idx = store.quotes.findIndex((q) => q.quoteNumber === quoteNumber);
+      if (idx === -1) return false;
+      store.quotes.splice(idx, 1);
+      appendAudit(store, adminActor.actor, 'delete_quote', quoteNumber, `Deleted wholesale quote ${quoteNumber}.`);
+      return true;
+    });
+    if (!removed) {
+      return res.status(404).json({ error: 'Wholesale quote not found.' });
+    }
+    return res.json({ ok: true, quoteNumber });
+  }
+);
+
+app.delete(
+  '/api/admin/farmer-requests/:requestId',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const requestId = String(req.params.requestId || '').trim().toUpperCase();
+    if (!/^FRM-\d{4,10}$/.test(requestId)) {
+      return res.status(400).json({ error: 'Invalid farmer request ID format.' });
+    }
+    const removed = await updateStore((store) => {
+      const idx = store.farmerRequests.findIndex((r) => r.requestId === requestId);
+      if (idx === -1) return false;
+      store.farmerRequests.splice(idx, 1);
+      appendAudit(store, adminActor.actor, 'delete_farmer_request', requestId, `Deleted farmer request ${requestId}.`);
+      return true;
+    });
+    if (!removed) {
+      return res.status(404).json({ error: 'Farmer request not found.' });
+    }
+    return res.json({ ok: true, requestId });
+  }
+);
+
+app.delete(
+  '/api/admin/inquiries/:inquiryId',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    }
+    const inquiryId = String(req.params.inquiryId || '').trim().toUpperCase();
+    if (!/^INQ-\d{4,10}$/.test(inquiryId)) {
+      return res.status(400).json({ error: 'Invalid inquiry ID format.' });
+    }
+    const removed = await updateStore((store) => {
+      const idx = store.inquiries.findIndex((i) => i.inquiryId === inquiryId);
+      if (idx === -1) return false;
+      store.inquiries.splice(idx, 1);
+      appendAudit(store, adminActor.actor, 'delete_inquiry', inquiryId, `Deleted contact inquiry ${inquiryId}.`);
+      return true;
+    });
+    if (!removed) {
+      return res.status(404).json({ error: 'Inquiry not found.' });
+    }
+    return res.json({ ok: true, inquiryId });
+  }
+);
+
+app.delete(
+  '/api/admin/uploads/:id',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    }
+    const uploadId = String(req.params.id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,80}$/.test(uploadId)) {
+      return res.status(400).json({ error: 'Invalid uploaded image ID format.' });
+    }
+
+    const result = await updateStore((store) => {
+      const current = store.siteContent ?? createDefaultSiteContent();
+      const existing = current.uploadedImages ?? [];
+      const target = existing.find((img) => img.id === uploadId);
+      if (!target) return null;
+      const nextUploads = existing.filter((img) => img.id !== uploadId);
+      const nextContent: SiteEditableContent = {
+        ...current,
+        uploadedImages: nextUploads,
+        updatedAt: new Date().toISOString(),
+        updatedBy: adminActor.actor,
+      };
+      store.siteContent = nextContent;
+      appendAudit(store, adminActor.actor, 'delete_upload', uploadId, `Deleted uploaded photo "${target.label}".`);
+      return { removed: target, nextContent };
+    });
+
+    if (!result) {
+      return res.status(404).json({ error: 'Uploaded image not found.' });
+    }
+
+    // Safely remove matching file from disk if strictly inside UPLOADS_DIR
+    if (result.removed.url.startsWith('/api/uploads/')) {
+      const filename = path.basename(result.removed.url);
+      if (/^[a-zA-Z0-9_-]{4,80}\.(png|jpg|jpeg|webp|gif)$/.test(filename)) {
+        const resolvedPath = path.resolve(UPLOADS_DIR, filename);
+        if (resolvedPath.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) {
+          await fs.unlink(resolvedPath).catch(() => undefined);
+        }
+      }
+    }
+
+    const writtenToCode = await syncSiteContentToCodeFile(
+      result.nextContent,
+      result.nextContent.uploadedImages
+    );
+    return res.json({
+      ok: true,
+      content: result.nextContent,
+      uploadedImages: result.nextContent.uploadedImages,
+      writtenToCode,
+    });
   }
 );
 
@@ -2288,6 +2634,7 @@ app.post(
         updatedBy: adminActor.actor,
       };
       store.siteContent = nextContent;
+      appendAudit(store, adminActor.actor, 'reset_site_content', 'factory', 'Reset site content to factory defaults.');
       return nextContent;
     });
     const writtenToCode = await syncSiteContentToCodeFile(
@@ -2297,6 +2644,128 @@ app.post(
     return res.json({ ok: true, content: resetContent, writtenToCode });
   }
 );
+
+// Encrypted cPanel Integrations Vault (never leaks plaintext secrets to browser)
+app.get('/api/admin/integrations', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor) {
+    return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+  }
+  try {
+    const saved = await getSavedIntegrations(true);
+    return res.json({
+      ok: true,
+      integrations: maskIntegrationsForClient(saved, process.env),
+    });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load integrations configuration.' });
+  }
+});
+
+app.put(
+  '/api/admin/integrations',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    }
+    try {
+      const existing = await getSavedIntegrations(true);
+      const { next, changedSections } = mergeIntegrationsUpdate(
+        existing,
+        req.body,
+        adminActor.actor
+      );
+      await writeEncryptedIntegrations(DATA_DIR, next);
+      invalidateIntegrationsCache();
+      await updateStore((store) => {
+        appendAudit(
+          store,
+          adminActor.actor,
+          'update_integrations',
+          changedSections.join(', ') || 'integrations',
+          `Updated encrypted credentials for: ${changedSections.join(', ') || 'integrations'} (values redacted).`
+        );
+      });
+      return res.json({
+        ok: true,
+        integrations: maskIntegrationsForClient(next, process.env),
+      });
+    } catch {
+      return res.status(500).json({ error: 'Unable to save encrypted integrations.' });
+    }
+  }
+);
+
+app.post(
+  '/api/admin/integrations/test-mpesa',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    }
+    try {
+      const runtimeEnv = await getRuntimeEnv(true);
+      const mpesaConfig = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
+      if (!mpesaConfig.isConfigured) {
+        return res.status(400).json({
+          ok: false,
+          env: mpesaConfig.env,
+          message:
+            'Incomplete M-Pesa config. Save Consumer Key, Consumer Secret, Passkey, and ShortCode/Till Number first.',
+        });
+      }
+      clearDarajaTokenCache();
+      await fetchDarajaAccessToken(mpesaConfig);
+      await updateStore((store) => {
+        appendAudit(
+          store,
+          adminActor.actor,
+          'test_mpesa',
+          mpesaConfig.env,
+          `Verified Safaricom Daraja OAuth handshake (${mpesaConfig.env}).`
+        );
+      });
+      return res.json({
+        ok: true,
+        env: mpesaConfig.env,
+        message: `Connected to Safaricom Daraja (${mpesaConfig.env}) successfully!`,
+      });
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : 'Unable to reach Safaricom Daraja.';
+      return res.status(400).json({
+        ok: false,
+        message: sanitizeTextInput(rawMsg, 220) || 'Safaricom Daraja authentication failed.',
+      });
+    }
+  }
+);
+
+app.get('/api/admin/audit-log', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor) {
+    return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+  }
+  try {
+    const store = await readStore();
+    return res.json({
+      ok: true,
+      entries: (store.auditLog ?? []).slice(0, MAX_AUDIT_LOG),
+    });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load admin audit log.' });
+  }
+});
 
 // Higgsfield AI Cinema Studio image-to-video animation proxy (server-side API key boundary)
 app.post(
@@ -2498,14 +2967,58 @@ if (process.env.VERCEL) {
 
     if (isProd) {
       const distDir = path.resolve(PROJECT_ROOT, 'dist');
+      const indexHtmlTemplate = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
+
+      const sendSubdomainAwareIndex = (req: Request, res: Response) => {
+        const origin = getRequestPublicOrigin(req);
+        const cmdRoute = isCmdRoutePath(req.path, getCmdRoutePath());
+        res.setHeader(
+          'Cache-Control',
+          cmdRoute ? 'no-store, no-cache, must-revalidate' : 'no-cache'
+        );
+        if (!origin) {
+          return res.type('html').send(indexHtmlTemplate);
+        }
+        const allowedSeoPaths = new Set([
+          '/',
+          '/shop',
+          '/about',
+          '/farmer-services',
+          '/gallery',
+          '/media',
+        ]);
+        const normalizedPath = req.path.replace(/\/+$/, '') || '/';
+        const safePath = !cmdRoute && allowedSeoPaths.has(normalizedPath) ? normalizedPath : '/';
+        const pageUrl = `${origin}${safePath}`;
+        const html = indexHtmlTemplate
+          .replace(
+            /(<meta\s+property="og:url"\s+content=")[^"]*(")/i,
+            `$1${pageUrl}$2`
+          )
+          .replace(
+            /(<link\s+rel="canonical"\s+href=")[^"]*(")/i,
+            `$1${pageUrl}$2`
+          )
+          .replace(
+            /(<meta\s+property="og:image"\s+content=")(\/assets\/[^"]*)(")/i,
+            `$1${origin}$2$3`
+          )
+          .replace(
+            /(<meta\s+name="twitter:image"\s+content=")(\/assets\/[^"]*)(")/i,
+            `$1${origin}$2$3`
+          )
+          .replaceAll('https://www.limurudairy.co.ke/', `${origin}/`);
+        return res.type('html').send(html);
+      };
+
       app.use(
         express.static(distDir, {
           dotfiles: 'deny',
           etag: true,
-          index: 'index.html',
+          index: false,
           maxAge: '7d',
           setHeaders(res, filePath) {
-            if (filePath.endsWith(`${path.sep}index.html`) || filePath.endsWith('.json')) {
+            if (filePath.endsWith('.json')) {
               res.setHeader('Cache-Control', 'no-cache');
             } else if (
               filePath.includes(`${path.sep}assets${path.sep}`) &&
@@ -2523,13 +3036,7 @@ if (process.env.VERCEL) {
         if (isSensitiveHiddenPath(req.path)) {
           return res.status(404).end();
         }
-        res.setHeader(
-          'Cache-Control',
-          isCmdRoutePath(req.path, getCmdRoutePath())
-            ? 'no-store, no-cache, must-revalidate'
-            : 'no-cache'
-        );
-        return res.sendFile(path.join(distDir, 'index.html'));
+        return sendSubdomainAwareIndex(req, res);
       });
     } else {
       app.use(

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ProductStudioVisual, ResilientImage } from './BrandMark';
+import { PageHeaderBanner } from './PageHeaderBanner';
 import { CustomModulesSection } from './CustomModulesSection';
 import type { PageRoute } from '../types/dairy';
 
@@ -87,16 +88,13 @@ export function GalleryPage({ onNavigate }: GalleryPageProps) {
   return (
     <div className="animate-page-in bg-white">
       {isBuiltInModuleVisible(siteContent, 'gallery-intro') && (
-        <section className="bg-[#eef8fe] py-10 sm:py-14">
-          <div className="site-container">
-            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
-              {galleryContent.heading}
-            </h1>
-            <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-              {galleryContent.description}
-            </p>
-          </div>
-        </section>
+        <PageHeaderBanner
+          eyebrow="Life Across Limuru & Maziwa House"
+          heading={galleryContent.heading}
+          description={galleryContent.description}
+          variant="wave"
+          bottomWaveTo="#ffffff"
+        />
       )}
 
       {/* Category Filter Bar */}

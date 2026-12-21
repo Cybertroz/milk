@@ -187,26 +187,54 @@ export function buildBrowserUrl(page: PageRoute, sectionId?: string): string {
 export function getPageMetadata(
   page: PageRoute,
   sections?: Partial<CmsPageSectionsContent>
-): { title: string } {
+): { title: string; description: string } {
   const farmerServicesTitle = sections?.farmerServices?.heading || 'Farmer Services';
   const galleryTitle = sections?.gallery?.heading || 'Gallery';
   const mediaTitle = sections?.media?.heading || 'Media Centre';
 
   switch (page) {
     case 'shop':
-      return { title: 'Shop Limuru Fresh & Relish Yoghurt | Limuru Dairy Co-op' };
+      return {
+        title: 'Shop Limuru Fresh & Relish Yoghurt | Limuru Dairy Co-op',
+        description:
+          'Order Limuru Fresh long-life milk, Relish yoghurt, and Lala online for retail or bulk wholesale delivery across Kiambu & Nairobi. Pay easily with M-Pesa.',
+      };
     case 'about':
-      return { title: 'About Us & Heritage Since 1962 | Limuru Dairy Co-op' };
+      return {
+        title: 'About Us & Heritage Since 1962 | Limuru Dairy Co-op',
+        description:
+          'Learn how 11,850 smallholder dairy farmers across Limuru and Kiambu unite at Limuru Dairy Farmers’ Co-operative Society to deliver pure Kenyan dairy since 1962.',
+      };
     case 'farmer-services':
-      return { title: `${farmerServicesTitle}, Collection Centres & Stockists | Limuru Dairy` };
+      return {
+        title: `${farmerServicesTitle}, Collection Centres & Stockists | Limuru Dairy`,
+        description:
+          'Access cooperative extension services, animal feeds, chilled milk collection centres, and authorized Limuru Dairy stockists across Kiambu County.',
+      };
     case 'gallery':
-      return { title: `Cooperative Photo ${galleryTitle} | Limuru Dairy Co-op` };
+      return {
+        title: `Cooperative Photo ${galleryTitle} | Limuru Dairy Co-op`,
+        description:
+          'Explore photos from Limuru Dairy Farmers’ Co-operative Society—our farms, collection centres, Maziwa House processing plant, and Relish dairy range.',
+      };
     case 'media':
-      return { title: `${mediaTitle} & Releases | Limuru Dairy Co-op` };
+      return {
+        title: `${mediaTitle} & Releases | Limuru Dairy Co-op`,
+        description:
+          'Latest press releases, cooperative announcements, and news updates from Limuru Dairy Farmers’ Co-operative Society Ltd.',
+      };
     case 'admin':
-      return { title: 'Site cPanel & CMD Console | Limuru Dairy Co-op' };
+      return {
+        title: 'Site cPanel & CMD Console | Limuru Dairy Co-op',
+        description:
+          'Private management console for Limuru Dairy Farmers’ Co-operative Society.',
+      };
     default:
-      return { title: "Limuru Dairy Farmers' Co-operative Society | Limuru Fresh & Relish" };
+      return {
+        title: "Limuru Dairy Farmers' Co-operative Society | Limuru Fresh & Relish",
+        description:
+          'Wholly farmer-owned since 1962 in Limuru, Kiambu County. Order farm-fresh Limuru Fresh long-life milk, Relish yoghurt, and Lala for home or wholesale delivery.',
+      };
   }
 }
 

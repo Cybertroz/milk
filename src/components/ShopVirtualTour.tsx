@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import type { Product } from '../types/dairy';
 import {
-  PRODUCTS,
   getFlavourAccentColor,
   getPricePerLitre,
   getProductNutritionStorage,
@@ -26,6 +25,8 @@ import {
   HIGGSFIELD_CAMERA_MOTIONS,
   type HiggsfieldMotionId,
 } from '../utils/higgsfield';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getVisibleProducts } from '../utils/siteContent';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { ResilientImage, isWhiteBackgroundAsset } from './BrandMark';
 
@@ -314,13 +315,16 @@ export function ShopVirtualTour({
 
   const pollTimerRef = useRef<number | null>(null);
 
+  const { siteContent } = useSiteContent();
+  const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+
   const tourItems = useMemo(
     () =>
       TOUR_CONFIGS.map((cfg) => ({
         ...cfg,
-        product: PRODUCTS.find((p) => p.id === cfg.productId) ?? PRODUCTS[0],
-      })),
-    []
+        product: liveProducts.find((p) => p.id === cfg.productId) ?? liveProducts[0],
+      })).filter((entry) => Boolean(entry.product)),
+    [liveProducts]
   );
 
   const currentItem = tourItems[stopIndex] ?? tourItems[0];

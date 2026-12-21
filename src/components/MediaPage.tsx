@@ -3,6 +3,7 @@ import { Mail } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { getResolvedPageSections, isBuiltInModuleVisible } from '../utils/siteContent';
 import { ResilientImage } from './BrandMark';
+import { PageHeaderBanner } from './PageHeaderBanner';
 import { CustomModulesSection } from './CustomModulesSection';
 import type { PageRoute } from '../types/dairy';
 
@@ -18,16 +19,13 @@ export function MediaPage({ onNavigate }: MediaPageProps) {
   return (
     <div className="animate-page-in bg-white">
       {isBuiltInModuleVisible(siteContent, 'media-intro') && (
-        <section className="bg-[#eef8fe] py-10 sm:py-14">
-          <div className="site-container">
-            <h1 className="heading-underline fluid-page-h1 font-bold tracking-tight text-[#0d2433]">
-              {mediaContent.heading}
-            </h1>
-            <p className="text-sm sm:text-base text-[#0d2433]/75 mt-4 max-w-2xl">
-              {mediaContent.description}
-            </p>
-          </div>
-        </section>
+        <PageHeaderBanner
+          eyebrow="Press, Stories & Cooperative Updates"
+          heading={mediaContent.heading}
+          description={mediaContent.description}
+          variant="crown"
+          bottomWaveTo="#ffffff"
+        />
       )}
 
       <CustomModulesSection page="media" placement="top" onNavigate={onNavigate} />
