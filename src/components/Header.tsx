@@ -5,7 +5,6 @@ import {
   Menu,
   Plus,
   Search,
-  ShieldCheck,
   ShoppingBag,
   User,
   X,
@@ -16,7 +15,7 @@ import {
   getFlavourAccentColor,
   getFlavourCardGroups,
 } from '../utils/catalog';
-import { buildBrowserUrl, buildHashUrl } from '../utils/routing';
+import { buildHashUrl } from '../utils/routing';
 import { useSiteContent } from '../context/SiteContentContext';
 import {
   getResolvedPageSections,
@@ -68,7 +67,6 @@ export function Header({
       { label: farmerServicesLabel, subtitle: 'LIMDA Feeds, AI & Vet Extension', page: 'farmer-services' },
       { label: `Photo ${galleryLabel}`, subtitle: 'CSR, Processing Plant & Farms', page: 'gallery' },
       { label: mediaLabel, subtitle: 'Cooperative News & Awards', page: 'media' },
-      { label: 'Dispatch & cPanel Login', subtitle: 'Dispatch Staff, Owner CMD & 2FA Gate', page: 'admin-login' },
     ],
     [farmerServicesLabel, galleryLabel, mediaLabel]
   );
@@ -631,25 +629,9 @@ export function Header({
               Contact us
             </a>
 
-            {mobileMenuOpen && (
-              <a
-                href={buildBrowserUrl('admin-login')}
-                rel="nofollow"
-                data-testid="mobile-dispatch-login-btn"
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleNavClick('admin-login');
-                }}
-                className="col-span-2 md:hidden mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#27a8ec]/20 hover:bg-[#27a8ec]/30 border border-[#8fd5f7]/40 px-3 py-2.5 text-xs font-bold text-white transition-colors"
-              >
-                <ShieldCheck className="w-4 h-4 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-                <span>Dispatch &amp; cPanel Login</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#8fd5f7]" aria-hidden="true" />
-              </a>
-            )}
           </nav>
 
-          {/* Right: Interactive Search Toggle, Dispatch Login, Profile, Cart & Mobile Toggle */}
+          {/* Right: Interactive Search Toggle, Profile, Cart & Mobile Toggle */}
           <div className="order-2 lg:order-3 flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -674,26 +656,6 @@ export function Header({
                 Search
               </span>
             </button>
-
-            <a
-              href={buildBrowserUrl('admin-login')}
-              rel="nofollow"
-              data-testid="header-dispatch-login-btn"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('admin-login');
-              }}
-              aria-label="Dispatch and Site cPanel Login"
-              title="Dispatch & Site cPanel Login"
-              className={`hidden md:inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.05em] border transition-all cursor-pointer min-h-[38px] min-w-[38px] sm:min-h-[36px] whitespace-nowrap ${
-                activePage === 'admin-login'
-                  ? 'bg-[#27a8ec] text-[#0d2433] border-[#27a8ec]'
-                  : 'bg-white/12 hover:bg-white/20 text-white border-white/25 hover:border-white/40'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-              <span className="hidden md:inline lg:hidden xl:inline">Dispatch Login</span>
-            </a>
 
             {onOpenProfile && (
               <button

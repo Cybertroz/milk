@@ -26,7 +26,9 @@ import type {
   OrderReceipt,
   PageRoute,
   SalesRosterMember,
+  SiteEditableContent,
 } from '../types/dairy';
+import { useSiteContent } from '../context/SiteContentContext';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -51,6 +53,10 @@ import { CpanelAuditLogPanel } from './CpanelAuditLogPanel';
 import { CpanelStaffPanel } from './CpanelStaffPanel';
 import { CpanelPaymentsPanel } from './CpanelPaymentsPanel';
 import { CpanelWhatsAppDeliveryDesk } from './CpanelWhatsAppDeliveryDesk';
+import { CpanelModulesPanel } from './CpanelModulesPanel';
+import { CpanelWholesalePanel } from './CpanelWholesalePanel';
+import { CpanelDeliveryPanel } from './CpanelDeliveryPanel';
+import { CpanelPromosPanel } from './CpanelPromosPanel';
 import { AdminLoginPage } from './AdminLoginPage';
 import {
   AdminPasscodeChallengeModal,
@@ -73,6 +79,10 @@ type CpanelTab =
   | 'dispatched'
   | 'payments'
   | 'whatsapp-delivery'
+  | 'modules'
+  | 'wholesale'
+  | 'delivery'
+  | 'promos'
   | 'staff'
   | 'integrations'
   | 'audit';
@@ -125,7 +135,38 @@ export function AdminDispatchPage({
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [cmdLinkCopied, setCmdLinkCopied] = useState(false);
+  const { siteContent, saveSiteContent } = useSiteContent();
   const [firestoreOrders, setFirestoreOrders] = useState<OrderReceipt[]>([]);
+  const [cmsDraft, setCmsDraft] = useState<SiteEditableContent>(siteContent);
+  const [isCmsDirty, setIsCmsDirty] = useState(false);
+  const [savingCms, setSavingCms] = useState(false);
+  const [imagePickerOpen, setImagePickerOpen] = useState(false);
+  const [imagePickerCallback, setImagePickerCallback] = useState<((url: string) => void) | null>(null);
+
+  useEffect(() => {
+    if (!isCmsDirty) {
+      setCmsDraft(siteContent);
+    }
+  }, [siteContent, isCmsDirty]);
+
+  const handleCommitCms = async (next: SiteEditableContent, msg = 'Site content saved successfully.') => {
+    setSavingCms(true);
+    try {
+      const res = await saveSiteContent(next, { adminToken, sessionToken });
+      if (res.ok) {
+        setCmsDraft(res.content || next);
+        setIsCmsDirty(false);
+        setSuccessMsg(msg);
+        setError('');
+        return true;
+      } else {
+        setError(res.error || 'Could not save site content.');
+        return false;
+      }
+    } finally {
+      setSavingCms(false);
+    }
+  };
 
   const [activeTab, setActiveTab] = useState<CpanelTab>(() =>
     defaultTabForRole(normalizeAdminRole(initialAdminSession?.role))
@@ -669,6 +710,10 @@ export function AdminDispatchPage({
                 icon: MessageCircle,
                 visible: true,
               },
+              { id: 'modules', label: 'Site Artifacts & Modules', icon: FileText, visible: isOwner },
+              { id: 'wholesale', label: 'Products & Wholesale', icon: PackageCheck, visible: isOwner },
+              { id: 'delivery', label: 'Delivery Zones & Fees', icon: Truck, visible: isOwner },
+              { id: 'promos', label: 'Promo Codes', icon: KeyRound, visible: isOwner },
               {
                 id: 'staff',
                 label: isOwner ? 'Users & 2FA' : 'My 2FA',
@@ -1201,7 +1246,59 @@ export function AdminDispatchPage({
           />
         )}
 
-        {/* TAB 5: USERS & INDEPENDENT 2FA */}
+        {/* TAB: SITE MODULES & ARTIFACTS (OWNER ONLY) */}
+        {isOwner && activeTab === 'modules' && (
+          <CpanelModulesPanel
+            draft={cmsDraft}
+            isDirty={isCmsDirty}
+            savingCms={savingCms}
+            onUpdateDraft={setCmsDraft}
+            onMarkDirty={() => setIsCmsDirty(true)}
+            onCommitSiteContent={handleCommitCms}
+            onError={(msg) => setError(msg)}
+            onNavigate={onNavigate}
+            onOpenImagePicker={(label, onSelect) => {
+              setImagePickerCallback(() => onSelect);
+              setImagePickerOpen(true);
+            }}
+          />
+        )}
+
+        {/* TAB: PRODUCTS & WHOLESALE (OWNER ONLY) */}
+        {isOwner && activeTab === 'wholesale' && (
+          <CpanelWholesalePanel
+            draft={cmsDraft}
+            savingCms={savingCms}
+            onCommitSiteContent={handleCommitCms}
+            onOpenImagePicker={(label, onSelect) => {
+              setImagePickerCallback(() => onSelect);
+              setImagePickerOpen(true);
+            }}
+            onError={(msg) => setError(msg)}
+          />
+        )}
+
+        {/* TAB: DELIVERY ZONES & FEES (OWNER ONLY) */}
+        {isOwner && activeTab === 'delivery' && (
+          <CpanelDeliveryPanel
+            draft={cmsDraft}
+            onUpdateDraft={(updater) => {
+              setCmsDraft(updater);
+              setIsCmsDirty(true);
+            }}
+            onSaveDraft={async (override) => {
+              await handleCommitCms(override || cmsDraft, 'Delivery zones & fees updated.');
+            }}
+            saving={savingCms}
+          />
+        )}
+
+        {/* TAB: PROMO CODES & DEALS (OWNER ONLY) */}
+        {isOwner && activeTab === 'promos' && (
+          <CpanelPromosPanel getAuthHeaders={buildAdminFetchHeaders} />
+        )}
+
+        {/* TAB: USERS & INDEPENDENT 2FA */}
         {activeTab === 'staff' && (
           <CpanelStaffPanel
             role={adminRole}

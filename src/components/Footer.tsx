@@ -1,8 +1,7 @@
 import React from 'react';
-import { Globe, Mail, MapPin, MessageCircle, Phone, Send, ShieldCheck } from 'lucide-react';
+import { Globe, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 import type { ContactTopic, PageRoute } from '../types/dairy';
 import { useSiteContent } from '../context/SiteContentContext';
-import { buildBrowserUrl } from '../utils/routing';
 import { getResolvedPageSections } from '../utils/siteContent';
 import { LimuruDairyLogo } from './BrandMark';
 import type { LegalPolicyTab } from './LegalPolicyModal';
@@ -152,21 +151,6 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
                   {resolvedSections.media.heading}
                 </a>
               </li>
-              <li>
-                <a
-                  href={buildBrowserUrl('admin-login')}
-                  rel="nofollow"
-                  data-testid="footer-explore-dispatch-login"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate('admin-login');
-                  }}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[#0a74b5] hover:text-[#0d2433] transition-colors"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Dispatch &amp; cPanel Login</span>
-                </a>
-              </li>
             </ul>
           </div>
 
@@ -243,17 +227,6 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
                   {f.websiteLabel}
                 </a>
               </li>
-              <li className="flex items-center gap-2.5 pt-1">
-                <Globe className="w-4 h-4 text-[#16a34a] shrink-0" aria-hidden="true" />
-                <a
-                  href="https://www.bluehost.com/wordpress/wordpress-hosting"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-bold text-[#0a74b5] hover:underline"
-                >
-                  WordPress Hosting Hub →
-                </a>
-              </li>
             </ul>
             {onOpenContact && (
               <button
@@ -307,19 +280,6 @@ export function Footer({ onNavigate, onOpenContact, onOpenLegal }: FooterProps) 
             ) : (
               <span>Together for quality, growth &amp; sustainability</span>
             )}
-            <a
-              href={buildBrowserUrl('admin-login')}
-              rel="nofollow"
-              data-testid="footer-dispatch-login"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigate('admin-login');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0d2433] hover:bg-[#0a74b5] text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-colors"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#8fd5f7] shrink-0" aria-hidden="true" />
-              <span>Dispatch Login</span>
-            </a>
           </div>
         </div>
       </div>

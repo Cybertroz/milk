@@ -42,6 +42,7 @@ export function AdminLoginPage({
 }: AdminLoginPageProps) {
   const [username, setUsername] = useState('');
   const [passcode, setPasscode] = useState('');
+  const [selectedRoleIntent, setSelectedRoleIntent] = useState<'owner' | 'dispatcher' | 'sales'>('owner');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [pendingEmailChallenge, setPendingEmailChallenge] =
@@ -422,12 +423,64 @@ export function AdminLoginPage({
 
               <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
                 {!needsSetup && (
+                  <div className="space-y-2">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-[#0d2433]">
+                      Select Who is Signing In:
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRoleIntent('owner');
+                          setUsername('');
+                        }}
+                        className={`py-2 px-2.5 rounded-xl text-xs font-extrabold cursor-pointer border transition-all text-center ${
+                          selectedRoleIntent === 'owner'
+                            ? 'bg-[#0a74b5] text-white border-[#0a74b5] shadow-sm'
+                            : 'bg-[#eef8fe] text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                        }`}
+                      >
+                        👑 Owner Admin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRoleIntent('dispatcher');
+                          if (!username || username === 'salesperson') setUsername('dispatcher');
+                        }}
+                        className={`py-2 px-2.5 rounded-xl text-xs font-extrabold cursor-pointer border transition-all text-center ${
+                          selectedRoleIntent === 'dispatcher'
+                            ? 'bg-[#0a74b5] text-white border-[#0a74b5] shadow-sm'
+                            : 'bg-[#eef8fe] text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                        }`}
+                      >
+                        📦 Dispatch Officer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRoleIntent('sales');
+                          if (!username || username === 'dispatcher') setUsername('salesperson');
+                        }}
+                        className={`py-2 px-2.5 rounded-xl text-xs font-extrabold cursor-pointer border transition-all text-center ${
+                          selectedRoleIntent === 'sales'
+                            ? 'bg-[#0a74b5] text-white border-[#0a74b5] shadow-sm'
+                            : 'bg-[#eef8fe] text-[#0d2433] border-[#c3e8fb] hover:bg-[#dff1fb]'
+                        }`}
+                      >
+                        💬 Salesperson
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!needsSetup && (
                   <div>
                     <label
                       htmlFor="login-cpanel-username"
                       className="block text-xs font-bold uppercase tracking-wider text-[#0d2433] mb-1.5"
                     >
-                      Username or Email (Order Tracker / Salesperson)
+                      Username or Email {selectedRoleIntent === 'owner' ? '(Optional for Owner Admin)' : '(Required for Staff)'}
                     </label>
                     <div className="relative">
                       <User className="w-4 h-4 text-[#0a74b5] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -441,7 +494,13 @@ export function AdminLoginPage({
                         autoCorrect="off"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Leave blank for Owner Admin · or enter assigned username"
+                        placeholder={
+                          selectedRoleIntent === 'owner'
+                            ? 'Leave blank for Owner Admin'
+                            : selectedRoleIntent === 'dispatcher'
+                              ? 'dispatcher (or assigned username)'
+                              : 'salesperson (or assigned username)'
+                        }
                         className="w-full rounded-xl pl-10 pr-4 py-3 text-sm bg-[#eef8fe]/60 border border-[#c3e8fb] text-[#0d2433] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#27a8ec]"
                       />
                     </div>
