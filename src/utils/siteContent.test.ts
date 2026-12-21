@@ -2,10 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createFactorySiteContent,
+  getFreeDeliveryThresholdKes,
   getResolvedBundles,
+  getResolvedDeliveryZones,
   getResolvedProducts,
   getResolvedWholesalePacks,
   getVisibleBundles,
+  getVisibleDeliveryZones,
   getVisibleProducts,
   getVisibleShowcaseProducts,
   getVisibleWholesalePacks,
@@ -273,5 +276,57 @@ describe('siteContent full edit/delete/restore behavior', () => {
     assert.ok(!resolved.some((b) => b.id === delId));
     assert.equal(resolved.find((b) => b.id === editId)?.totalKes, 1450);
     assert.ok(!visible.some((b) => b.id === editId));
+  });
+
+  it('supports adding, editing, hiding, deleting delivery zones and custom free-delivery threshold', () => {
+    const base = createFactorySiteContent();
+    const editId = base.deliveryZones![0].id;
+    const delId = base.deliveryZones![1].id;
+
+    const sanitized = sanitizeSiteContentInput({
+      ...base,
+      freeDeliveryThresholdKes: 2000,
+      deliveryZones: [
+        ...base.deliveryZones!
+          .filter((z) => z.id !== delId)
+          .map((z) =>
+            z.id === editId ? { ...z, feeKes: 150, freeOverKes: 2000, visible: false } : z
+          ),
+        {
+          id: 'karen-langata',
+          label: 'Karen & Langata',
+          region: 'Nairobi South',
+          feeKes: 350,
+          freeOverKes: 2500,
+          eta: 'Next-day chilled van',
+          visible: true,
+          isCustom: true,
+        },
+      ],
+      deletedDeliveryZoneIds: [delId],
+    });
+
+    assert.equal(getFreeDeliveryThresholdKes(sanitized), 2000);
+    const resolved = getResolvedDeliveryZones(sanitized);
+    const visible = getVisibleDeliveryZones(sanitized);
+    assert.ok(!resolved.some((z) => z.id === delId));
+    assert.equal(resolved.find((z) => z.id === editId)?.feeKes, 150);
+    assert.ok(!visible.some((z) => z.id === editId));
+    assert.ok(visible.some((z) => z.id === 'karen-langata'));
+
+    // Cart calculation uses custom zone fee, threshold, and discount
+    const summary = calculateCartSummary(
+      [{ productId: 'strawberry-500ml', quantity: 10 }],
+      'karen-langata',
+      getVisibleProducts(sanitized),
+      {
+        deliveryZones: visible,
+        freeDeliveryThresholdKes: getFreeDeliveryThresholdKes(sanitized),
+        discountKes: 100,
+      }
+    );
+    assert.equal(summary.deliveryFeeKes, 350);
+    assert.equal(summary.discountKes, 100);
+    assert.equal(summary.freeDeliveryThresholdKes, 2500);
   });
 });

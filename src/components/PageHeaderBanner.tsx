@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import milkSplashCrown from '../assets/images/milk_splash_crown_navy_1797839777321.jpg';
 import milkFlowWave from '../assets/images/milk_flow_wave_blue_1797839776780.jpg';
 import milkPourRibbon from '../assets/images/milk_pour_ribbon_light_1797839779827.jpg';
+import { MilkFluidCanvas, type MilkFluidCanvasHandle } from './MilkFluidCanvas';
 
 type MilkVariant = 'crown' | 'wave';
 
@@ -51,6 +52,10 @@ export function PageHeaderBanner({
   className = '',
   compactMobile = false,
 }: PageHeaderBannerProps) {
+  const bannerSectionRef = useRef<HTMLElement | null>(null);
+  const bannerCanvasRef = useRef<MilkFluidCanvasHandle | null>(null);
+  const lastBannerBurstAtRef = useRef<number>(0);
+
   const artworkSrc = variant === 'wave' ? milkFlowWave : milkSplashCrown;
   const artworkPosition =
     variant === 'wave'
@@ -59,8 +64,27 @@ export function PageHeaderBanner({
   const artworkAnimClass =
     variant === 'wave' ? 'animate-milk-flow-live' : 'animate-milk-splash-live';
 
+  const handleBannerPointer = (e: React.PointerEvent<HTMLElement>, force = false) => {
+    if (!force && e.pointerType === 'touch') return;
+    const now = Date.now();
+    if (!force && now - lastBannerBurstAtRef.current < 260) return;
+    const sec = bannerSectionRef.current;
+    if (!sec || !bannerCanvasRef.current) return;
+    lastBannerBurstAtRef.current = now;
+    const rect = sec.getBoundingClientRect();
+    bannerCanvasRef.current.triggerBurst(
+      Math.max(16, Math.min(rect.width - 16, e.clientX - rect.left)),
+      Math.max(16, Math.min(rect.height - 16, e.clientY - rect.top)),
+      variant === 'wave' ? '#8fd5f7' : '#e0f2fe',
+      force ? 22 : 10
+    );
+  };
+
   return (
     <section
+      ref={bannerSectionRef}
+      onPointerMove={(e) => handleBannerPointer(e, false)}
+      onPointerDown={(e) => handleBannerPointer(e, true)}
       className={`relative overflow-hidden isolate bg-gradient-to-br from-[#06243c] via-[#0a4a78] to-[#0a649d] text-white ${
         compactMobile ? 'py-7 sm:py-14 lg:py-16' : 'py-11 sm:py-16 lg:py-20'
       } ${className}`}
@@ -73,6 +97,15 @@ export function PageHeaderBanner({
         referrerPolicy="no-referrer"
         decoding="async"
         className={`pointer-events-none select-none absolute inset-0 w-full h-full object-cover ${artworkPosition} opacity-85 sm:opacity-92 ${artworkAnimClass}`}
+      />
+
+      {/* GPU-accelerated milk splash & drifting mist particles */}
+      <MilkFluidCanvas
+        ref={bannerCanvasRef}
+        mode="banner-field"
+        accentTint={variant === 'wave' ? '#8fd5f7' : '#e0f2fe'}
+        data-testid="banner-milk-canvas"
+        className="pointer-events-none absolute inset-0 z-[2] w-full h-full"
       />
 
       {/* Glossy liquid sheen sweeping across the milk flow */}
@@ -218,6 +251,13 @@ export function MilkFlowDivider({
           referrerPolicy="no-referrer"
           decoding="async"
           className="w-full h-full object-cover object-bottom animate-milk-ribbon-drift"
+        />
+        {/* GPU-composited mist droplets drifting above the milk pour */}
+        <MilkFluidCanvas
+          mode="divider-mist"
+          accentTint="#ffffff"
+          data-testid="divider-milk-canvas"
+          className="pointer-events-none absolute inset-0 w-full h-full z-[1]"
         />
         {/* Glossy liquid sheen drifting gently across the milk ribbon */}
         <div

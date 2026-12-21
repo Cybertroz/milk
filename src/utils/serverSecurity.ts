@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { BulkQuoteReceipt, OrderReceipt } from '../types/dairy.ts';
+import type { AdminRole, BulkQuoteReceipt, OrderReceipt } from '../types/dairy.ts';
 import { normalizeKenyanPhone } from './security.ts';
 
 export interface StoredOrderRecord extends OrderReceipt {
@@ -388,11 +388,16 @@ export function verifyAdminPasscodeHash(passcode: string, storedHash: string): b
 
 export function createSignedAdminSessionToken(
   actor: string,
-  now = Date.now()
+  now = Date.now(),
+  adminRole: AdminRole = 'owner',
+  userKey?: string
 ): string {
+  const cleanUserKey = (userKey || actor).trim();
   const payloadObj = {
     role: 'dispatch_admin',
+    adminRole,
     actor,
+    userKey: cleanUserKey,
     exp: now + 12 * 60 * 60_000,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
@@ -406,7 +411,7 @@ export function createSignedAdminSessionToken(
 export function verifySignedAdminSessionToken(
   token: unknown,
   now = Date.now()
-): { actor: string; exp: number } | null {
+): { actor: string; userKey: string; exp: number; role: AdminRole } | null {
   if (typeof token !== 'string') return null;
   const trimmed = token.trim();
   const dotIdx = trimmed.indexOf('.');
@@ -427,7 +432,7 @@ export function verifySignedAdminSessionToken(
   try {
     const parsed = JSON.parse(
       Buffer.from(payloadB64, 'base64url').toString('utf8')
-    ) as { role?: string; actor?: string; exp?: number };
+    ) as { role?: string; adminRole?: string; actor?: string; userKey?: string; exp?: number };
     if (
       parsed.role !== 'dispatch_admin' ||
       typeof parsed.actor !== 'string' ||
@@ -437,7 +442,17 @@ export function verifySignedAdminSessionToken(
     ) {
       return null;
     }
-    return { actor: parsed.actor.trim(), exp: parsed.exp };
+    const adminRole: AdminRole =
+      parsed.adminRole === 'dispatcher' ||
+      parsed.adminRole === 'tracker' ||
+      parsed.adminRole === 'sales'
+        ? parsed.adminRole
+        : 'owner';
+    const userKey =
+      typeof parsed.userKey === 'string' && parsed.userKey.trim()
+        ? parsed.userKey.trim()
+        : parsed.actor.trim();
+    return { actor: parsed.actor.trim(), userKey, exp: parsed.exp, role: adminRole };
   } catch {
     return null;
   }

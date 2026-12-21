@@ -24,6 +24,7 @@ import {
 import { HeroShowcase } from './HeroShowcase';
 import { CustomModulesSection } from './CustomModulesSection';
 import { MilkFlowDivider } from './PageHeaderBanner';
+import { MilkFluidCanvas, type MilkFluidCanvasHandle } from './MilkFluidCanvas';
 import milkFlowWave from '../assets/images/milk_flow_wave_blue_1797839776780.jpg';
 import { useSiteContent } from '../context/SiteContentContext';
 import {
@@ -41,6 +42,7 @@ function SignatureTiltProductCard({
   prefersReducedMotion,
   onAddToCart,
   onQuickView,
+  onSplashAtEl,
 }: {
   product: Product;
   catalogProducts: Product[];
@@ -53,6 +55,7 @@ function SignatureTiltProductCard({
     quantity?: number
   ) => void;
   onQuickView: (product: Product) => void;
+  onSplashAtEl?: (el: HTMLElement | null, accentTint?: string) => void;
 }) {
   const siblings = useMemo(
     () => getSiblingSizesForProduct(product, catalogProducts),
@@ -199,7 +202,10 @@ function SignatureTiltProductCard({
                   key={sib.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedSku(sib)}
+                  onClick={() => {
+                    setSelectedSku(sib);
+                    onSplashAtEl?.(cardRef.current, sib.glowColor || '#8fd5f7');
+                  }}
                   className={`rounded-md px-2.5 py-1.5 sm:px-2 sm:py-1 min-h-[36px] sm:min-h-[30px] text-[11px] font-bold tabular-nums transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8fd5f7] ${
                     active
                       ? 'bg-[#27a8ec] text-[#0d2433]'
@@ -225,7 +231,10 @@ function SignatureTiltProductCard({
           ) : (
             <button
               type="button"
-              onClick={(e) => onAddToCart(selectedSku, e.currentTarget, 1)}
+              onClick={(e) => {
+                onSplashAtEl?.(e.currentTarget, selectedSku.glowColor || '#8fd5f7');
+                onAddToCart(selectedSku, e.currentTarget, 1);
+              }}
               className={`flex-1 rounded-lg py-2.5 px-3 text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors min-h-[44px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                 isAdded
                   ? 'bg-[#16a34a] text-white'
@@ -333,6 +342,7 @@ export function HomePage({
   recentlyAddedIds = {},
 }: HomePageProps) {
   const { siteContent } = useSiteContent();
+  const showcaseSplashRef = useRef<MilkFluidCanvasHandle | null>(null);
   const [prefersReducedMotion] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -603,7 +613,14 @@ export function HomePage({
             </div>
 
             {/* Signature Flavour Cards with Pack Size Selector & Descriptors */}
-            <div className="product-tilt-outer grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+            <div className="relative product-tilt-outer grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+              <MilkFluidCanvas
+                ref={showcaseSplashRef}
+                mode="showcase-overlay"
+                accentTint="#8fd5f7"
+                data-testid="home-showcase-milk-canvas"
+                className="pointer-events-none absolute inset-0 w-full h-full z-30"
+              />
               {getVisibleShowcaseProducts(siteContent).map((product, idx) => (
                 <SignatureTiltProductCard
                   key={product.id}
@@ -614,6 +631,9 @@ export function HomePage({
                   prefersReducedMotion={prefersReducedMotion}
                   onAddToCart={onAddToCart}
                   onQuickView={onQuickView}
+                  onSplashAtEl={(el, tint) =>
+                    showcaseSplashRef.current?.triggerElementBurst(el, tint || '#8fd5f7', 20)
+                  }
                 />
               ))}
             </div>

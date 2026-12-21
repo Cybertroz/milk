@@ -1,8 +1,19 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { AuditLogEntry } from '../types/dairy.ts';
+import type { AuditLogEntry, DispatchAutomationConfig } from '../types/dairy.ts';
 import { sanitizeTextInput } from './security.ts';
+
+export interface StoredTotpVaultConfig {
+  enabled: boolean;
+  secret: string;
+  pendingSecret: string;
+  issuer: string;
+  requireDispatcher: boolean;
+  lastUsedStep: number | null;
+  recoveryHashes: string[];
+  enabledAt?: string;
+}
 
 export interface StoredIntegrationsConfig {
   mpesa: {
@@ -41,6 +52,9 @@ export interface StoredIntegrationsConfig {
     twilioSmsFrom: string;
     twilioWhatsappFrom: string;
   };
+  automation?: DispatchAutomationConfig;
+  totp?: StoredTotpVaultConfig;
+  totpUsers?: Record<string, StoredTotpVaultConfig>;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -92,6 +106,15 @@ export interface PublicIntegrationsStatus {
     twilioAuthToken: MaskedSecretField;
     isConfigured: boolean;
   };
+  automation: DispatchAutomationConfig;
+  totp: {
+    enabled: boolean;
+    source: 'env' | 'cpanel' | 'none';
+    issuer: string;
+    requireDispatcher: boolean;
+    remainingRecoveryCodes: number;
+    enabledAt?: string;
+  };
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -134,6 +157,98 @@ export function createEmptyIntegrationsConfig(): StoredIntegrationsConfig {
       twilioSmsFrom: '',
       twilioWhatsappFrom: '',
     },
+    automation: {
+      autoPackingOnPaid: true,
+      autoProgressEnabled: false,
+      packAfterMinutes: 5,
+      dispatchAfterMinutes: 45,
+      deliverAfterMinutes: 150,
+    },
+    totp: {
+      enabled: false,
+      secret: '',
+      pendingSecret: '',
+      issuer: 'Limuru Dairy cPanel',
+      requireDispatcher: false,
+      lastUsedStep: null,
+      recoveryHashes: [],
+    },
+    totpUsers: {},
+  };
+}
+
+export function createEmptyUserTotpRecord(
+  issuer = 'Limuru Dairy cPanel'
+): StoredTotpVaultConfig {
+  return {
+    enabled: false,
+    secret: '',
+    pendingSecret: '',
+    issuer,
+    requireDispatcher: false,
+    lastUsedStep: null,
+    recoveryHashes: [],
+  };
+}
+
+export function normalizeTotpUserKey(rawKey: string): string {
+  return rawKey.trim().toLowerCase().slice(0, 120) || 'owner-admin';
+}
+
+export function resolveUserTotpRecord(
+  saved: StoredIntegrationsConfig | null | undefined,
+  userKey: string,
+  allowLegacyOwnerFallback = false
+): StoredTotpVaultConfig | null {
+  const cleanKey = normalizeTotpUserKey(userKey);
+  const perUser = saved?.totpUsers?.[cleanKey];
+  if (perUser) return perUser;
+  if (allowLegacyOwnerFallback && saved?.totp && (saved.totp.enabled || saved.totp.pendingSecret)) {
+    return saved.totp;
+  }
+  return null;
+}
+
+export function maskUserTotpStatus(
+  saved: StoredIntegrationsConfig | null | undefined,
+  userKey: string,
+  allowLegacyOwnerFallback = false,
+  baseEnv: NodeJS.ProcessEnv = process.env
+) {
+  const cleanKey = normalizeTotpUserKey(userKey);
+  const envSecret = allowLegacyOwnerFallback ? (baseEnv.CMD_TOTP_SECRET || '').trim() : '';
+  const record = resolveUserTotpRecord(saved, cleanKey, allowLegacyOwnerFallback);
+  if (envSecret) {
+    return {
+      enabled: true,
+      source: 'env' as const,
+      issuer: (baseEnv.CMD_TOTP_ISSUER || 'Limuru Dairy cPanel').trim(),
+      requireDispatcher:
+        (baseEnv.CMD_TOTP_REQUIRE_DISPATCHER || '').toLowerCase() === 'true' ||
+        Boolean(record?.requireDispatcher),
+      remainingRecoveryCodes: Array.isArray(record?.recoveryHashes) ? record.recoveryHashes.length : 0,
+      enabledAt: record?.enabledAt,
+      userKey: cleanKey,
+    };
+  }
+  if (record?.enabled && record.secret.trim()) {
+    return {
+      enabled: true,
+      source: 'cpanel' as const,
+      issuer: record.issuer || 'Limuru Dairy cPanel',
+      requireDispatcher: Boolean(record.requireDispatcher),
+      remainingRecoveryCodes: Array.isArray(record.recoveryHashes) ? record.recoveryHashes.length : 0,
+      enabledAt: record.enabledAt,
+      userKey: cleanKey,
+    };
+  }
+  return {
+    enabled: false,
+    source: 'none' as const,
+    issuer: record?.issuer || 'Limuru Dairy cPanel',
+    requireDispatcher: false,
+    remainingRecoveryCodes: 0,
+    userKey: cleanKey,
   };
 }
 
@@ -216,6 +331,24 @@ export function buildIntegrationsEnvOverlay(
   setIf('TWILIO_AUTH_TOKEN', s.sms.twilioAuthToken);
   setIf('TWILIO_SMS_FROM', s.sms.twilioSmsFrom);
   setIf('TWILIO_WHATSAPP_FROM', s.sms.twilioWhatsappFrom);
+
+  if (s.automation) {
+    out.MPESA_AUTO_PACKING_ON_PAID = String(Boolean(s.automation.autoPackingOnPaid));
+    out.AUTO_DISPATCH_STATUS_ENABLED = String(Boolean(s.automation.autoProgressEnabled));
+    out.AUTO_PACK_AFTER_MINUTES = String(Math.max(1, Math.round(s.automation.packAfterMinutes || 5)));
+    out.AUTO_DISPATCH_AFTER_MINUTES = String(Math.max(2, Math.round(s.automation.dispatchAfterMinutes || 45)));
+    out.AUTO_DELIVER_AFTER_MINUTES = String(Math.max(5, Math.round(s.automation.deliverAfterMinutes || 150)));
+  }
+
+  if (s.totp?.enabled && s.totp.secret.trim()) {
+    if (!(baseEnv.CMD_TOTP_SECRET || '').trim()) {
+      out.CMD_TOTP_SECRET = s.totp.secret.trim();
+    }
+    if (s.totp.issuer.trim()) {
+      out.CMD_TOTP_ISSUER = s.totp.issuer.trim();
+    }
+    out.CMD_TOTP_REQUIRE_DISPATCHER = String(Boolean(s.totp.requireDispatcher));
+  }
 
   return out;
 }
@@ -319,6 +452,51 @@ export function maskIntegrationsForClient(
           (twilioSid && twilioAuthToken.configured && twilioSmsFrom)
       ),
     },
+    automation: {
+      autoPackingOnPaid:
+        s.automation?.autoPackingOnPaid ??
+        ((envOverlay.MPESA_AUTO_PACKING_ON_PAID || 'true').toLowerCase() !== 'false'),
+      autoProgressEnabled:
+        s.automation?.autoProgressEnabled ??
+        ((envOverlay.AUTO_DISPATCH_STATUS_ENABLED || 'false').toLowerCase() === 'true'),
+      packAfterMinutes:
+        Number(s.automation?.packAfterMinutes || envOverlay.AUTO_PACK_AFTER_MINUTES || 5) || 5,
+      dispatchAfterMinutes:
+        Number(s.automation?.dispatchAfterMinutes || envOverlay.AUTO_DISPATCH_AFTER_MINUTES || 45) || 45,
+      deliverAfterMinutes:
+        Number(s.automation?.deliverAfterMinutes || envOverlay.AUTO_DELIVER_AFTER_MINUTES || 150) || 150,
+    },
+    totp: (() => {
+      const envSecret = (baseEnv.CMD_TOTP_SECRET || '').trim();
+      const envReqDisp = (baseEnv.CMD_TOTP_REQUIRE_DISPATCHER || '').toLowerCase() === 'true';
+      if (envSecret) {
+        return {
+          enabled: true,
+          source: 'env' as const,
+          issuer: (baseEnv.CMD_TOTP_ISSUER || 'Limuru Dairy cPanel').trim(),
+          requireDispatcher: envReqDisp || Boolean(s.totp?.requireDispatcher),
+          remainingRecoveryCodes: Array.isArray(s.totp?.recoveryHashes) ? s.totp.recoveryHashes.length : 0,
+          enabledAt: s.totp?.enabledAt,
+        };
+      }
+      if (s.totp?.enabled && s.totp.secret.trim()) {
+        return {
+          enabled: true,
+          source: 'cpanel' as const,
+          issuer: s.totp.issuer || 'Limuru Dairy cPanel',
+          requireDispatcher: Boolean(s.totp.requireDispatcher),
+          remainingRecoveryCodes: Array.isArray(s.totp.recoveryHashes) ? s.totp.recoveryHashes.length : 0,
+          enabledAt: s.totp.enabledAt,
+        };
+      }
+      return {
+        enabled: false,
+        source: 'none' as const,
+        issuer: s.totp?.issuer || 'Limuru Dairy cPanel',
+        requireDispatcher: false,
+        remainingRecoveryCodes: 0,
+      };
+    })(),
     updatedAt: s.updatedAt,
     updatedBy: s.updatedBy,
   };
@@ -359,11 +537,15 @@ export function mergeIntegrationsUpdate(
   const p = (rawPatch && typeof rawPatch === 'object' ? rawPatch : {}) as Record<string, any>;
   const changedSections: string[] = [];
 
+  const empty = createEmptyIntegrationsConfig();
   const next: StoredIntegrationsConfig = {
     mpesa: { ...existing.mpesa },
     smtp: { ...existing.smtp },
     whatsapp: { ...existing.whatsapp },
     sms: { ...existing.sms },
+    automation: { ...(existing.automation ?? empty.automation!) },
+    totp: existing.totp ? { ...existing.totp } : { ...empty.totp! },
+    totpUsers: existing.totpUsers ? { ...existing.totpUsers } : {},
     updatedAt: new Date().toISOString(),
     updatedBy: sanitizeTextInput(actor, 120),
   };
@@ -433,6 +615,24 @@ export function mergeIntegrationsUpdate(
     changedSections.push('SMS Gateway');
   }
 
+  if (p.automation && typeof p.automation === 'object' && next.automation) {
+    const au = p.automation;
+    if (typeof au.autoPackingOnPaid === 'boolean') {
+      next.automation.autoPackingOnPaid = au.autoPackingOnPaid;
+    }
+    if (typeof au.autoProgressEnabled === 'boolean') {
+      next.automation.autoProgressEnabled = au.autoProgressEnabled;
+    }
+    const clampMins = (v: unknown, fallback: number, min: number, max: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+    };
+    next.automation.packAfterMinutes = clampMins(au.packAfterMinutes, next.automation.packAfterMinutes, 1, 120);
+    next.automation.dispatchAfterMinutes = clampMins(au.dispatchAfterMinutes, next.automation.dispatchAfterMinutes, 2, 720);
+    next.automation.deliverAfterMinutes = clampMins(au.deliverAfterMinutes, next.automation.deliverAfterMinutes, 5, 1440);
+    changedSections.push('Dispatch Automation');
+  }
+
   return { next, changedSections };
 }
 
@@ -494,6 +694,9 @@ export async function readEncryptedIntegrations(
       smtp: { ...empty.smtp, ...(parsed.smtp ?? {}) },
       whatsapp: { ...empty.whatsapp, ...(parsed.whatsapp ?? {}) },
       sms: { ...empty.sms, ...(parsed.sms ?? {}) },
+      automation: { ...empty.automation!, ...(parsed.automation ?? {}) },
+      totp: { ...empty.totp!, ...(parsed.totp ?? {}) },
+      totpUsers: parsed.totpUsers && typeof parsed.totpUsers === 'object' ? parsed.totpUsers : {},
       updatedAt: parsed.updatedAt,
       updatedBy: parsed.updatedBy,
     };

@@ -15,6 +15,12 @@ import type { Product } from '../types/dairy';
 import { useSiteContent } from '../context/SiteContentContext';
 import { getVisibleProducts } from '../utils/siteContent';
 import { resolveAssetUrl } from '../utils/wpConfig';
+import {
+  clampParticleBudget,
+  spawnFluidSplashDroplets,
+  stepFluidDroplet,
+  type FluidDroplet,
+} from '../utils/milkParticles';
 import { ResilientImage } from './BrandMark';
 
 interface HeroShowcaseProps {
@@ -25,20 +31,7 @@ interface HeroShowcaseProps {
   onSelectAudience?: (target: 'shop' | 'farmers' | 'wholesale') => void;
 }
 
-interface SplashParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  gravity: number;
-  radius: number;
-  alpha: number;
-  decay: number;
-  color: string;
-  stretch: number;
-  trail: Array<{ x: number; y: number }>;
-  canBounce: boolean;
-}
+type SplashParticle = FluidDroplet;
 
 interface SplashRing {
   x: number;
@@ -323,40 +316,22 @@ export function HeroShowcase({
       const nextParticles: SplashParticle[] = [];
       const tableFloorY = rect.height * 0.9;
       for (const p of particlesRef.current) {
-        p.trail.push({ x: p.x, y: p.y });
-        if (p.trail.length > 5) {
-          p.trail.shift();
+        const { alive, bounced } = stepFluidDroplet(p, dt, tableFloorY);
+        if (bounced && ringsRef.current.length < 18) {
+          ringsRef.current.push({
+            x: p.x,
+            y: tableFloorY,
+            radius: 2,
+            maxRadius: 22,
+            alpha: Math.min(0.65, p.alpha),
+            lineWidth: 2,
+            color: p.color,
+            delay: 0,
+            scaleY: 0.36,
+          });
         }
 
-        const drag = Math.pow(0.982, dt);
-        p.vx *= drag;
-        p.vy = p.vy * Math.pow(0.988, dt) + p.gravity * dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.alpha -= p.decay * dt;
-
-        // Subtle chilled tabletop splash bounce for heavy droplets
-        if (p.canBounce && p.vy > 1.8 && p.y >= tableFloorY) {
-          p.y = tableFloorY;
-          p.vy *= -0.34;
-          p.vx *= 0.72;
-          p.canBounce = false;
-          if (ringsRef.current.length < 18) {
-            ringsRef.current.push({
-              x: p.x,
-              y: tableFloorY,
-              radius: 2,
-              maxRadius: 22,
-              alpha: Math.min(0.65, p.alpha),
-              lineWidth: 2,
-              color: p.color,
-              delay: 0,
-              scaleY: 0.36,
-            });
-          }
-        }
-
-        if (p.alpha > 0.02 && p.y <= rect.height + 28) {
+        if (alive && p.y <= rect.height + 28) {
           // Draw tapered liquid droplet arc ribbon behind droplet head
           if (p.trail.length >= 2) {
             ctx.save();
@@ -495,38 +470,26 @@ export function HeroShowcase({
         crownArcsRef.current = crownArcsRef.current.slice(-24);
       }
 
-      // Parabolic droplet arcs: hero cream droplets + fine sparkling dairy mist
-      const palette = ['#ffffff', '#ffffff', '#f8fcff', '#eef8fe', accentTint];
-      const count = 30;
-      for (let i = 0; i < count; i += 1) {
-        const isMist = i >= 20;
-        const fanAngle =
-          -Math.PI + (Math.PI * (i + 0.5)) / count + (Math.random() - 0.5) * 0.34;
-        const launchSpeed = isMist
-          ? 2.2 + Math.random() * 4.2
-          : 4.4 + Math.random() * 6.8;
-        const lateralBoost = (Math.random() - 0.5) * (isMist ? 2.6 : 4.2);
-
-        particlesRef.current.push({
-          x: localX + (Math.random() - 0.5) * 14,
-          y: localY + (Math.random() - 0.5) * 10,
-          vx: Math.cos(fanAngle) * launchSpeed + lateralBoost,
-          vy:
-            Math.sin(fanAngle) * launchSpeed -
-            (isMist ? 1.1 + Math.random() * 1.6 : 2.1 + Math.random() * 2.8),
-          gravity: isMist ? 0.16 : 0.35,
-          radius: isMist ? 1.4 + Math.random() * 1.8 : 2.8 + Math.random() * 4.4,
-          alpha: 0.94 + Math.random() * 0.06,
-          decay: isMist ? 0.02 + Math.random() * 0.012 : 0.015 + Math.random() * 0.011,
-          color: palette[i % palette.length],
-          stretch: isMist ? 0.25 : 0.52 + Math.random() * 0.55,
-          trail: [],
-          canBounce: !isMist && Math.random() > 0.45,
+      // Parabolic droplet arcs bounded by device viewport budget
+      const stageWidth = stageRef.current?.getBoundingClientRect().width ?? 1024;
+      const isCompact = stageWidth < 640;
+      const dropletCount = clampParticleBudget(32, {
+        prefersReducedMotion,
+        isCompactViewport: isCompact,
+      });
+      const maxPool = clampParticleBudget(140, {
+        prefersReducedMotion,
+        isCompactViewport: isCompact,
+      });
+      if (dropletCount > 0) {
+        const burstDroplets = spawnFluidSplashDroplets({
+          originX: localX,
+          originY: localY,
+          count: dropletCount,
+          accentTint,
+          upwardBias: 2.5,
         });
-      }
-
-      if (particlesRef.current.length > 180) {
-        particlesRef.current = particlesRef.current.slice(-180);
+        particlesRef.current = [...particlesRef.current, ...burstDroplets].slice(-maxPool);
       }
 
       runParticleLoop();
@@ -732,11 +695,15 @@ export function HeroShowcase({
             }`}
           />
 
-        {/* High-DPI Milk Splash Particle Canvas Overlay */}
+        {/* High-DPI GPU-Composited Milk Splash Particle Canvas Overlay */}
         <canvas
           ref={canvasRef}
           data-testid="hero-milk-splash-canvas"
           aria-hidden="true"
+          style={{
+            transform: 'translate3d(0, 0, 0)',
+            willChange: 'transform',
+          }}
           className="pointer-events-none absolute inset-0 z-10 w-full h-full"
         />
 

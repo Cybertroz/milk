@@ -19,6 +19,7 @@ import type {
   CmsUploadedImage,
   CustomPageModule,
   DairyBundle,
+  DeliveryZone,
   FlavourKey,
   PageRoute,
   Product,
@@ -26,7 +27,13 @@ import type {
   SizeLabel,
   WholesalePack,
 } from '../types/dairy.ts';
-import { HOME_BUNDLES, PRODUCTS, WHOLESALE_PACKS } from './catalog.ts';
+import {
+  DELIVERY_ZONES,
+  FREE_DELIVERY_THRESHOLD_KES,
+  HOME_BUNDLES,
+  PRODUCTS,
+  WHOLESALE_PACKS,
+} from './catalog.ts';
 import { sanitizeTextInput } from './security.ts';
 
 const ALLOWED_CMS_PAGES = new Set<CmsPageTarget>([
@@ -161,6 +168,43 @@ export function getVisibleBundles(
   content?: Partial<SiteEditableContent> | null
 ): DairyBundle[] {
   return getResolvedBundles(content).filter((b) => b.visible !== false);
+}
+
+export function getFreeDeliveryThresholdKes(
+  content?: Partial<SiteEditableContent> | null
+): number {
+  const num = Number(content?.freeDeliveryThresholdKes);
+  if (Number.isFinite(num) && num >= 0 && num <= 500000) {
+    return Math.round(num);
+  }
+  return FREE_DELIVERY_THRESHOLD_KES;
+}
+
+export function getResolvedDeliveryZones(
+  content?: Partial<SiteEditableContent> | null
+): DeliveryZone[] {
+  const deletedSet = new Set(
+    Array.isArray(content?.deletedDeliveryZoneIds) ? content!.deletedDeliveryZoneIds : []
+  );
+  if (Array.isArray(content?.deliveryZones)) {
+    const active = content!.deliveryZones.filter((z) => z && !z.deleted && !deletedSet.has(z.id));
+    if (active.length > 0) return active;
+  }
+  const threshold = getFreeDeliveryThresholdKes(content);
+  return DELIVERY_ZONES.filter((z) => !deletedSet.has(z.id)).map((z) => ({
+    ...z,
+    freeOverKes: threshold,
+    visible: true,
+    isCustom: false,
+  }));
+}
+
+export function getVisibleDeliveryZones(
+  content?: Partial<SiteEditableContent> | null
+): DeliveryZone[] {
+  const visible = getResolvedDeliveryZones(content).filter((z) => z.visible !== false);
+  if (visible.length > 0) return visible;
+  return DELIVERY_ZONES.map((z) => ({ ...z, visible: true, isCustom: false }));
 }
 
 export const BUILT_IN_MODULE_LABELS: Record<BuiltInModuleKey, string> = {
@@ -439,6 +483,13 @@ export function createFactorySiteContent(): SiteEditableContent {
       isCustom: false,
     })),
     deletedBundleIds: [],
+    freeDeliveryThresholdKes: FREE_DELIVERY_THRESHOLD_KES,
+    deliveryZones: DELIVERY_ZONES.map((z) => ({
+      ...z,
+      visible: true,
+      isCustom: false,
+    })),
+    deletedDeliveryZoneIds: [],
     customModules: [],
     uploadedImages: [],
   };
@@ -948,6 +999,87 @@ function sanitizeSiteContentAgainstBase(
   }
   const nextDeletedBundleIds = [...deletedBundleSet].filter((id) => defaultBundleIdSet.has(id));
 
+  // Delivery Zones & Free-Delivery Threshold sanitization
+  const rawThresholdNum = Number(src.freeDeliveryThresholdKes);
+  const nextFreeDeliveryThresholdKes =
+    Number.isFinite(rawThresholdNum) && rawThresholdNum >= 0 && rawThresholdNum <= 500000
+      ? Math.round(rawThresholdNum)
+      : defaults.freeDeliveryThresholdKes ?? FREE_DELIVERY_THRESHOLD_KES;
+
+  const sanitizeDeliveryZoneItem = (
+    item: Partial<DeliveryZone>,
+    fallback?: DeliveryZone
+  ): DeliveryZone | null => {
+    const rawId = sanitizeTextInput(item.id, 64) || fallback?.id || '';
+    const id = rawId.toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    const label = sanitizeTextInput(item.label, 120) || fallback?.label || '';
+    const region = sanitizeTextInput(item.region, 80) || fallback?.region || 'Kiambu County';
+    const eta = sanitizeTextInput(item.eta, 100) || fallback?.eta || 'Daily chilled dispatch';
+    const feeNum = Number(item.feeKes);
+    const feeKes =
+      Number.isFinite(feeNum) && feeNum >= 0 && feeNum <= 50000
+        ? Math.round(feeNum)
+        : fallback?.feeKes ?? 200;
+    const freeOverNum = Number(item.freeOverKes);
+    const freeOverKes =
+      Number.isFinite(freeOverNum) && freeOverNum >= 0 && freeOverNum <= 500000
+        ? Math.round(freeOverNum)
+        : fallback?.freeOverKes ?? nextFreeDeliveryThresholdKes;
+    if (!id || !label) return null;
+    return {
+      id,
+      label,
+      region,
+      feeKes,
+      freeOverKes,
+      eta,
+      visible: item.visible !== false,
+      isCustom: Boolean(item.isCustom ?? fallback?.isCustom),
+    };
+  };
+
+  const defaultZoneList =
+    defaults.deliveryZones ??
+    DELIVERY_ZONES.map((z) => ({ ...z, visible: true, isCustom: false }));
+  const defaultZoneIdSet = new Set(defaultZoneList.map((z) => z.id));
+  const deletedZoneSet = new Set<string>(sanitizeIdList(src.deletedDeliveryZoneIds, 60));
+
+  let nextDeliveryZones = defaultZoneList.filter((item) => !deletedZoneSet.has(item.id));
+  if (Array.isArray(src.deliveryZones)) {
+    const incomingById = new Map<string, Partial<DeliveryZone>>();
+    const customZones: DeliveryZone[] = [];
+    const seenCustomIds = new Set<string>();
+    for (const rawItem of src.deliveryZones.slice(0, 40)) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const itemId = sanitizeTextInput(rawItem.id, 64).toLowerCase().replace(/[^a-z0-9-_]/g, '');
+      if (!itemId) continue;
+      if (rawItem.deleted === true) {
+        if (defaultZoneIdSet.has(itemId)) deletedZoneSet.add(itemId);
+        continue;
+      }
+      if (rawItem.isCustom || !defaultZoneIdSet.has(itemId)) {
+        if (deletedZoneSet.has(itemId) || seenCustomIds.has(itemId)) continue;
+        const cleanCustom = sanitizeDeliveryZoneItem({ ...rawItem, id: itemId, isCustom: true });
+        if (cleanCustom) {
+          seenCustomIds.add(itemId);
+          customZones.push(cleanCustom);
+        }
+      } else {
+        incomingById.set(itemId, rawItem);
+      }
+    }
+    const mergedBuiltIns = defaultZoneList
+      .filter((defItem) => !deletedZoneSet.has(defItem.id))
+      .map((defItem) => {
+        const override = incomingById.get(defItem.id);
+        return (override && sanitizeDeliveryZoneItem(override, defItem)) || defItem;
+      });
+    nextDeliveryZones = [...mergedBuiltIns, ...customZones];
+  }
+  const nextDeletedDeliveryZoneIds = [...deletedZoneSet].filter((id) =>
+    defaultZoneIdSet.has(id)
+  );
+
   const nextModules: CustomPageModule[] = [];
   if (Array.isArray(src.customModules)) {
     src.customModules.slice(0, 40).forEach((mod, idx) => {
@@ -1171,6 +1303,9 @@ function sanitizeSiteContentAgainstBase(
     deletedWholesalePackIds: nextDeletedWholesalePackIds,
     bundles: nextBundles,
     deletedBundleIds: nextDeletedBundleIds,
+    freeDeliveryThresholdKes: nextFreeDeliveryThresholdKes,
+    deliveryZones: nextDeliveryZones,
+    deletedDeliveryZoneIds: nextDeletedDeliveryZoneIds,
     customModules: nextModules,
     uploadedImages: nextUploads,
   };

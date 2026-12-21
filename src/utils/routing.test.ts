@@ -5,6 +5,8 @@ import {
   buildBrowserUrl,
   buildHashUrl,
   getCmdHashUrl,
+  getCmdLoginHashUrl,
+  getCmdLoginRoutePath,
   getCmdRoutePath,
   getPageMetadata,
   isCmdRoutePath,
@@ -25,6 +27,8 @@ test('parseHashRoute maps top-level menu hashes cleanly', () => {
   assert.deepEqual(parseHashRoute('#admin'), { page: 'home' });
   assert.deepEqual(parseHashRoute('#cmd'), { page: 'home' });
   assert.deepEqual(parseHashRoute(getCmdHashUrl()), { page: 'admin' });
+  assert.deepEqual(parseHashRoute(getCmdLoginHashUrl()), { page: 'admin-login' });
+  assert.deepEqual(parseHashRoute('#cpanel-login'), { page: 'admin-login' });
 });
 
 test('parseHashRoute resolves short and prefixed About Us section links', () => {
@@ -61,6 +65,7 @@ test('buildHashUrl creates clean short hashes for pages and About sections', () 
   assert.equal(buildHashUrl('about', 'farm-to-cup'), '#farm-to-cup');
   assert.equal(buildHashUrl('about', 'vision-values'), '#vision-values');
   assert.equal(buildHashUrl('about', 'partnerships'), '#partnerships');
+  assert.equal(buildHashUrl('admin-login'), `#${DEFAULT_CMD_ROUTE_SLUG}-login`);
 });
 
 test('parseBrowserRoute and buildBrowserUrl support clean SEO paths and fallback hashes', () => {
@@ -74,12 +79,15 @@ test('parseBrowserRoute and buildBrowserUrl support clean SEO paths and fallback
   assert.equal(buildBrowserUrl('home'), '/');
   assert.equal(buildBrowserUrl('shop'), '/shop');
   assert.equal(buildBrowserUrl('admin'), getCmdRoutePath());
+  assert.equal(buildBrowserUrl('admin-login'), getCmdLoginRoutePath());
   assert.equal(buildHashUrl('admin'), `#${DEFAULT_CMD_ROUTE_SLUG}`);
   assert.deepEqual(parseBrowserRoute('/admin', ''), { page: 'home' });
   assert.deepEqual(parseBrowserRoute('/cmd', ''), { page: 'home' });
   assert.deepEqual(parseBrowserRoute('/%61dmin', ''), { page: 'home' });
   assert.deepEqual(parseBrowserRoute('/%E0%A4%A', ''), { page: 'home' });
   assert.deepEqual(parseBrowserRoute(getCmdRoutePath(), ''), { page: 'admin' });
+  assert.deepEqual(parseBrowserRoute(getCmdLoginRoutePath(), ''), { page: 'admin-login' });
+  assert.deepEqual(parseBrowserRoute('/cpanel-login', ''), { page: 'admin-login' });
   assert.deepEqual(parseBrowserRoute(`/${DEFAULT_CMD_ROUTE_SLUG.toUpperCase()}/`, ''), {
     page: 'admin',
   });
@@ -91,6 +99,7 @@ test('parseBrowserRoute and buildBrowserUrl support clean SEO paths and fallback
   assert.equal(isCmdRoutePath('/%E0%A4%A', getCmdRoutePath()), false);
   assert.equal(buildBrowserUrl('about', 'partnerships'), '/about#partnerships');
   assert.match(getPageMetadata('shop').title, /Shop Limuru Fresh/i);
+  assert.match(getPageMetadata('admin-login').title, /Site cPanel, CMD & Dispatch Admin/i);
 });
 
 test('filterCooperativeLocations filters collection centres and retail stockists', () => {

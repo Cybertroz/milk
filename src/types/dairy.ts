@@ -26,13 +26,15 @@ export type PageRoute =
   | 'farmer-services'
   | 'gallery'
   | 'media'
-  | 'admin';
+  | 'admin'
+  | 'admin-login';
 
 export type DeliveryZoneId =
   | 'limuru-tigoni'
   | 'kiambu-ruaka'
   | 'nairobi-cbd-westlands'
-  | 'thika-juja';
+  | 'thika-juja'
+  | (string & {});
 
 export interface DeliveryZone {
   id: DeliveryZoneId;
@@ -41,6 +43,9 @@ export interface DeliveryZone {
   feeKes: number;
   freeOverKes: number;
   eta: string;
+  visible?: boolean;
+  isCustom?: boolean;
+  deleted?: boolean;
 }
 
 export type DeliveryWindowId = 'morning' | 'afternoon' | 'evening';
@@ -143,6 +148,7 @@ export interface CheckoutFormData {
   deliveryZoneId?: DeliveryZoneId;
   deliveryWindowId?: DeliveryWindowId;
   orderFrequency?: 'one-time' | 'weekly';
+  promoCode?: string;
 }
 
 export interface NotificationDispatchEvent {
@@ -172,6 +178,10 @@ export interface OrderReceipt {
   mpesaCheckoutRequestId?: string;
   mpesaMerchantRequestId?: string;
   mpesaReceiptNumber?: string;
+  mpesaTransactionDate?: string;
+  mpesaCallbackReceivedAt?: string;
+  mpesaResultCode?: number;
+  autoDispatchedByScheduler?: boolean;
   paymentMessage?: string;
   notificationLog?: NotificationDispatchEvent[];
   items: Array<{
@@ -181,10 +191,26 @@ export interface OrderReceipt {
     lineTotalKes: number;
   }>;
   subtotalKes: number;
+  promoCode?: string;
+  discountKes?: number;
   deliveryFeeKes: number;
   totalKes: number;
   placedAt: string;
   persisted?: boolean;
+  assignedSalesUserId?: string;
+  assignedSalesName?: string;
+  assignedSalesPhone?: string;
+  assignedAt?: string;
+  assignedBy?: string;
+  trackingNotes?: string;
+}
+
+export interface DispatchAutomationConfig {
+  autoPackingOnPaid: boolean;
+  autoProgressEnabled: boolean;
+  packAfterMinutes: number;
+  dispatchAfterMinutes: number;
+  deliverAfterMinutes: number;
 }
 
 export interface BulkQuoteLineInput {
@@ -266,7 +292,7 @@ export interface QuizAnswers {
   quantity: 'single' | 'medium' | 'family' | null;
 }
 
-export type CmsPageTarget = Exclude<PageRoute, 'admin'>;
+export type CmsPageTarget = Exclude<PageRoute, 'admin' | 'admin-login'>;
 
 export type CmsModuleLayout = 'feature-split' | 'banner-callout' | 'spotlight-card';
 
@@ -439,8 +465,72 @@ export interface SiteEditableContent {
   deletedWholesalePackIds?: string[];
   bundles?: DairyBundle[];
   deletedBundleIds?: string[];
+  deliveryZones?: DeliveryZone[];
+  deletedDeliveryZoneIds?: string[];
+  freeDeliveryThresholdKes?: number;
   customModules: CustomPageModule[];
   uploadedImages: CmsUploadedImage[];
+}
+
+export type AdminRole = 'owner' | 'dispatcher' | 'tracker' | 'sales';
+
+export interface UserTotpStatus {
+  enabled: boolean;
+  source: 'env' | 'cpanel' | 'none';
+  issuer: string;
+  requireDispatcher: boolean;
+  remainingRecoveryCodes: number;
+  enabledAt?: string;
+  userKey?: string;
+}
+
+export interface PublicCpanelUser {
+  id: string;
+  name: string;
+  username: string;
+  email?: string;
+  phone: string;
+  role: AdminRole;
+  active: boolean;
+  requireTotp: boolean;
+  totpEnabled: boolean;
+  remainingRecoveryCodes: number;
+  createdAt: string;
+  createdBy: string;
+  lastLoginAt?: string;
+}
+
+export interface SalesRosterMember {
+  id: string;
+  name: string;
+  username?: string;
+  phone: string;
+  role: AdminRole;
+  active?: boolean;
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  label: string;
+  type: 'percent' | 'fixed';
+  value: number;
+  minOrderKes: number;
+  maxUses?: number;
+  usedCount: number;
+  startsAt?: string;
+  expiresAt?: string;
+  active: boolean;
+  showAsBanner?: boolean;
+}
+
+export interface PublicPromoDeal {
+  code: string;
+  label: string;
+  type: 'percent' | 'fixed';
+  value: number;
+  minOrderKes: number;
+  expiresAt?: string;
 }
 
 export interface AuditLogEntry {

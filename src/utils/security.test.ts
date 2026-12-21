@@ -284,9 +284,16 @@ test('HMAC email session tokens verify cleanly and reject tampering', () => {
 
 test('HMAC admin session tokens verify cleanly and reject blank actors, tampering, and expiry', () => {
   const now = 1_700_000_000_000;
-  const validToken = createSignedAdminSessionToken('dispatch-staff', now);
-  assert.equal(verifySignedAdminSessionToken(validToken, now + 1000)?.actor, 'dispatch-staff');
+  const validToken = createSignedAdminSessionToken('owner-admin', now);
+  const ownerVerified = verifySignedAdminSessionToken(validToken, now + 1000);
+  assert.equal(ownerVerified?.actor, 'owner-admin');
+  assert.equal(ownerVerified?.role, 'owner');
   assert.equal(verifySignedAdminSessionToken(validToken, now + 13 * 60 * 60_000), null);
+
+  const dispatchToken = createSignedAdminSessionToken('dispatch-clerk', now, 'dispatcher');
+  const dispatchVerified = verifySignedAdminSessionToken(dispatchToken, now + 1000);
+  assert.equal(dispatchVerified?.actor, 'dispatch-clerk');
+  assert.equal(dispatchVerified?.role, 'dispatcher');
 
   const tampered = `${validToken.slice(0, -1)}${validToken.endsWith('a') ? 'b' : 'a'}`;
   assert.equal(verifySignedAdminSessionToken(tampered, now + 1000), null);

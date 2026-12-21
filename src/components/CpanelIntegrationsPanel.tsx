@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  Globe,
   KeyRound,
   Mail,
   MessageSquare,
+  Play,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -58,6 +63,13 @@ interface IntegrationsStatus {
     atApiKey: MaskedSecret;
     twilioAuthToken: MaskedSecret;
     isConfigured: boolean;
+  };
+  automation?: {
+    autoPackingOnPaid: boolean;
+    autoProgressEnabled: boolean;
+    packAfterMinutes: number;
+    dispatchAfterMinutes: number;
+    deliverAfterMinutes: number;
   };
   updatedAt?: string;
   updatedBy?: string;
@@ -133,6 +145,17 @@ export function CpanelIntegrationsPanel({
   const [twilioWaFrom, setTwilioWaFrom] = useState('');
   const [twilioToken, setTwilioToken] = useState('');
 
+  // Automation & Callback fields
+  const [autoPackingOnPaid, setAutoPackingOnPaid] = useState(true);
+  const [autoProgressEnabled, setAutoProgressEnabled] = useState(false);
+  const [packAfterMinutes, setPackAfterMinutes] = useState('5');
+  const [dispatchAfterMinutes, setDispatchAfterMinutes] = useState('45');
+  const [deliverAfterMinutes, setDeliverAfterMinutes] = useState('150');
+  const [verifyingCallback, setVerifyingCallback] = useState(false);
+  const [runningAutoCycle, setRunningAutoCycle] = useState(false);
+  const [callbackCheckMsg, setCallbackCheckMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedCbUrl, setCopiedCbUrl] = useState(false);
+
   const hydrateFromStatus = (data: IntegrationsStatus) => {
     setStatus(data);
     setMpesaEnv(data.mpesa.env);
@@ -153,6 +176,13 @@ export function CpanelIntegrationsPanel({
     setTwilioSid(data.sms.twilioAccountSid);
     setTwilioSmsFrom(data.sms.twilioSmsFrom);
     setTwilioWaFrom(data.sms.twilioWhatsappFrom);
+    if (data.automation) {
+      setAutoPackingOnPaid(Boolean(data.automation.autoPackingOnPaid));
+      setAutoProgressEnabled(Boolean(data.automation.autoProgressEnabled));
+      setPackAfterMinutes(String(data.automation.packAfterMinutes || 5));
+      setDispatchAfterMinutes(String(data.automation.dispatchAfterMinutes || 45));
+      setDeliverAfterMinutes(String(data.automation.deliverAfterMinutes || 150));
+    }
   };
 
   const fetchStatus = useCallback(async () => {
@@ -481,6 +511,234 @@ export function CpanelIntegrationsPanel({
           >
             <Save className="w-3.5 h-3.5" />
             <span>Save M-Pesa Settings</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Real-Time Daraja Callback & Automated Dispatch Progression Card */}
+      <div
+        data-testid="cpanel-daraja-automation-card"
+        className="bg-white border border-[#c3e8fb] rounded-2xl p-6 shadow-sm space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eef8fe] pb-3">
+          <div className="flex items-center gap-2.5">
+            <Clock className="w-5 h-5 text-[#0a74b5]" />
+            <div>
+              <h3 className="text-sm font-bold text-[#0d2433]">
+                Real-Time Daraja Callbacks &amp; Automated Dispatch Status Updates
+              </h3>
+              <p className="text-[11px] text-[#0d2433]/65">
+                Signed webhook endpoint with SSE push to customers and automatic stage advancement through cold-chain dispatch.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase ${
+              autoProgressEnabled
+                ? 'bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0]'
+                : 'bg-[#eef8fe] text-[#0a74b5] border border-[#c3e8fb]'
+            }`}
+          >
+            {autoProgressEnabled ? 'Auto-Progression Active' : 'Instant Paid-to-Packing Active'}
+          </span>
+        </div>
+
+        <div className="rounded-xl bg-[#eef8fe]/70 border border-[#c3e8fb] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#0a74b5]">
+              Signed Daraja STK Callback Webhook Endpoint
+            </div>
+            <div className="text-xs font-mono font-semibold text-[#0d2433] truncate mt-0.5">
+              {mpesaCallbackUrl ||
+                (typeof window !== 'undefined'
+                  ? `${window.location.origin}/api/mpesa/callback`
+                  : '/api/mpesa/callback')}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const url =
+                  mpesaCallbackUrl ||
+                  (typeof window !== 'undefined'
+                    ? `${window.location.origin}/api/mpesa/callback`
+                    : '/api/mpesa/callback');
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(url);
+                }
+                setCopiedCbUrl(true);
+                window.setTimeout(() => setCopiedCbUrl(false), 1800);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#c3e8fb] px-3 py-1.5 text-[11px] font-bold text-[#0d2433] hover:bg-[#eef8fe] cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#0a74b5]" />
+              <span>{copiedCbUrl ? 'Copied' : 'Copy URL'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={verifyingCallback}
+              onClick={async () => {
+                setVerifyingCallback(true);
+                setCallbackCheckMsg(null);
+                try {
+                  const res = await fetch(resolveApiUrl('/api/admin/integrations/verify-callback'), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: buildHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({}),
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  setCallbackCheckMsg({
+                    ok: Boolean(data.isPublicHttpsReady),
+                    text: data.message || 'Callback readiness checked.',
+                  });
+                } finally {
+                  setVerifyingCallback(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0a74b5] text-white px-3 py-1.5 text-[11px] font-bold hover:bg-[#0d2433] cursor-pointer disabled:opacity-60"
+            >
+              <Wifi className="w-3.5 h-3.5" />
+              <span>{verifyingCallback ? 'Checking...' : 'Verify Webhook'}</span>
+            </button>
+          </div>
+        </div>
+
+        {callbackCheckMsg && (
+          <div
+            className={`rounded-xl p-3 text-xs font-semibold border ${
+              callbackCheckMsg.ok
+                ? 'bg-[#f0fdf4] border-[#bbf7d0] text-[#15803d]'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {callbackCheckMsg.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <label className="flex items-start gap-2.5 rounded-xl border border-[#c3e8fb] p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoPackingOnPaid}
+              onChange={(e) => setAutoPackingOnPaid(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              <strong className="block text-[#0d2433]">Auto-advance Paid M-Pesa Orders to Packing</strong>
+              <span className="text-[11px] text-[#0d2433]/65">
+                Immediately sets confirmed STK callbacks to Cold Room Packing and fires WhatsApp/SMS/Email updates.
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 rounded-xl border border-[#c3e8fb] p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoProgressEnabled}
+              onChange={(e) => setAutoProgressEnabled(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              <strong className="block text-[#0d2433]">Enable Timed Dispatch Stage Progression</strong>
+              <span className="text-[11px] text-[#0d2433]/65">
+                Automatically transitions paid/COD orders Confirmed → Packing → Dispatched → Delivered on schedule.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label className="block space-y-1">
+            <span className="text-[11px] font-bold text-[#0d2433]">Confirmed → Packing (min)</span>
+            <input
+              type="number"
+              min={1}
+              max={120}
+              value={packAfterMinutes}
+              onChange={(e) => setPackAfterMinutes(e.target.value)}
+              className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs font-semibold tabular-nums text-[#0d2433]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-bold text-[#0d2433]">Packing → Dispatched (min)</span>
+            <input
+              type="number"
+              min={2}
+              max={720}
+              value={dispatchAfterMinutes}
+              onChange={(e) => setDispatchAfterMinutes(e.target.value)}
+              className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs font-semibold tabular-nums text-[#0d2433]"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-bold text-[#0d2433]">Dispatched → Delivered (min)</span>
+            <input
+              type="number"
+              min={5}
+              max={1440}
+              value={deliverAfterMinutes}
+              onChange={(e) => setDeliverAfterMinutes(e.target.value)}
+              className="w-full rounded-lg border border-[#c3e8fb] bg-white px-3 py-2 text-xs font-semibold tabular-nums text-[#0d2433]"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <button
+            type="button"
+            disabled={runningAutoCycle || saving}
+            onClick={async () => {
+              setRunningAutoCycle(true);
+              try {
+                const res = await fetch(resolveApiUrl('/api/admin/dispatch/run-automation'), {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: buildHeaders({ 'Content-Type': 'application/json' }),
+                  body: JSON.stringify({}),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                  onSuccess(
+                    data.progressedCount > 0
+                      ? `Auto-dispatch cycle updated ${data.progressedCount} order(s) and sent live notifications.`
+                      : 'Auto-dispatch cycle ran cleanly: no orders have reached their next stage timer yet.'
+                  );
+                } else {
+                  onError(data.error || 'Could not run auto-dispatch cycle.');
+                }
+              } finally {
+                setRunningAutoCycle(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#eef8fe] hover:bg-[#dff1fb] border border-[#c3e8fb] text-[#0d2433] px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
+          >
+            <Play className="w-3.5 h-3.5 text-[#0a74b5]" />
+            <span>{runningAutoCycle ? 'Running Cycle...' : 'Run Auto-Dispatch Cycle Now'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() =>
+              void savePayload(
+                {
+                  automation: {
+                    autoPackingOnPaid,
+                    autoProgressEnabled,
+                    packAfterMinutes: Number(packAfterMinutes) || 5,
+                    dispatchAfterMinutes: Number(dispatchAfterMinutes) || 45,
+                    deliverAfterMinutes: Number(deliverAfterMinutes) || 150,
+                  },
+                },
+                'Automated dispatch rules'
+              )
+            }
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0d2433] hover:bg-[#0a74b5] text-white px-5 py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-60"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save Automation Rules</span>
           </button>
         </div>
       </div>
@@ -829,6 +1087,103 @@ export function CpanelIntegrationsPanel({
             <Save className="w-3.5 h-3.5" />
             <span>Save SMS Settings</span>
           </button>
+        </div>
+      </div>
+
+      {/* WordPress Hosting & Deployment Hub Card */}
+      <div
+        data-testid="cpanel-wordpress-hosting-card"
+        className="bg-white border border-[#c3e8fb] rounded-2xl p-6 shadow-sm space-y-4"
+      >
+        <div className="flex items-center justify-between border-b border-[#eef8fe] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#0a74b5]/10 flex items-center justify-center text-[#0a74b5]">
+              <Globe className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#0d2433]">WordPress Hosting &amp; Deployment Hub</h3>
+              <p className="text-[11px] text-[#0d2433]/65">
+                Host this storefront and dispatch system on WordPress cPanel hosting (Bluehost, SiteGround, WP Engine, Kinsta).
+              </p>
+            </div>
+          </div>
+          <span className="rounded-lg bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0] px-2.5 py-1 text-[11px] font-bold uppercase">
+            Ready for cPanel
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <a
+            href="https://www.bluehost.com/wordpress/wordpress-hosting"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/40 hover:bg-[#eef8fe] p-4 text-left transition-colors group block"
+          >
+            <div className="flex items-center justify-between text-xs font-bold text-[#0d2433] group-hover:text-[#0a74b5]">
+              <span>Bluehost WordPress</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#0a74b5]" />
+            </div>
+            <p className="text-[11px] text-[#0d2433]/70 mt-1 leading-relaxed">
+              Popular cPanel WordPress hosting with free domain and SSL.
+            </p>
+          </a>
+
+          <a
+            href="https://www.siteground.com/wordpress-hosting.htm"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/40 hover:bg-[#eef8fe] p-4 text-left transition-colors group block"
+          >
+            <div className="flex items-center justify-between text-xs font-bold text-[#0d2433] group-hover:text-[#0a74b5]">
+              <span>SiteGround Hosting</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#0a74b5]" />
+            </div>
+            <p className="text-[11px] text-[#0d2433]/70 mt-1 leading-relaxed">
+              High-performance managed WordPress hosting with staging.
+            </p>
+          </a>
+
+          <a
+            href="https://wpengine.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/40 hover:bg-[#eef8fe] p-4 text-left transition-colors group block"
+          >
+            <div className="flex items-center justify-between text-xs font-bold text-[#0d2433] group-hover:text-[#0a74b5]">
+              <span>WP Engine</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#0a74b5]" />
+            </div>
+            <p className="text-[11px] text-[#0d2433]/70 mt-1 leading-relaxed">
+              Enterprise WordPress digital experience platform.
+            </p>
+          </a>
+
+          <a
+            href="https://kinsta.com/wordpress-hosting/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-xl border border-[#c3e8fb] bg-[#eef8fe]/40 hover:bg-[#eef8fe] p-4 text-left transition-colors group block"
+          >
+            <div className="flex items-center justify-between text-xs font-bold text-[#0d2433] group-hover:text-[#0a74b5]">
+              <span>Kinsta Cloud Hosting</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#0a74b5]" />
+            </div>
+            <p className="text-[11px] text-[#0d2433]/70 mt-1 leading-relaxed">
+              Google Cloud Platform powered premium WordPress hosting.
+            </p>
+          </a>
+        </div>
+
+        <div className="rounded-xl bg-[#0d2433] text-white p-4 space-y-2 text-xs">
+          <div className="font-bold text-[#8fd5f7] flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" />
+            <span>How to Host on WordPress cPanel:</span>
+          </div>
+          <ol className="list-decimal list-inside space-y-1 text-white/85 text-[11px] leading-relaxed">
+            <li>Run <code className="font-mono text-[#8fd5f7]">npm run build</code> to export production bundle assets into <code className="font-mono text-[#8fd5f7]">dist/</code>.</li>
+            <li>Upload static frontend build files to your WordPress cPanel <code className="font-mono text-[#8fd5f7]">public_html</code> folder or subfolder via FTP/File Manager.</li>
+            <li>Deploy the Node/Express backend server or use WordPress REST API / headless plugins to connect orders, M-Pesa Daraja callbacks, and Google Authenticator staff roles.</li>
+          </ol>
         </div>
       </div>
 

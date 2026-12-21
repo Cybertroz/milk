@@ -57,6 +57,14 @@ export function getCmdHashUrl(): string {
   return `#${getCmdRouteSlug()}`;
 }
 
+export function getCmdLoginRoutePath(): string {
+  return `/${getCmdRouteSlug()}/login`;
+}
+
+export function getCmdLoginHashUrl(): string {
+  return `#${getCmdRouteSlug()}-login`;
+}
+
 function safeDecodeRouteSegment(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -131,7 +139,16 @@ export function parseHashRoute(hash: string): ParsedHashRoute {
     return { page: 'media' };
   }
 
-  if (cleaned === getCmdRouteSlug()) {
+  const cmdSlug = getCmdRouteSlug();
+  if (
+    cleaned === 'cpanel-login' ||
+    cleaned === `${cmdSlug}/login` ||
+    cleaned === `${cmdSlug}-login`
+  ) {
+    return { page: 'admin-login' };
+  }
+
+  if (cleaned === cmdSlug) {
     return { page: 'admin' };
   }
 
@@ -141,6 +158,9 @@ export function parseHashRoute(hash: string): ParsedHashRoute {
 export function buildHashUrl(page: PageRoute, sectionId?: string): string {
   if (page === 'admin') {
     return getCmdHashUrl();
+  }
+  if (page === 'admin-login') {
+    return getCmdLoginHashUrl();
   }
   if (sectionId && ABOUT_SECTION_ALIASES[sectionId]) {
     return `#${ABOUT_SECTION_ALIASES[sectionId]}`;
@@ -174,6 +194,9 @@ export function parseBrowserRoute(pathname: string, hash: string): ParsedHashRou
 export function buildBrowserUrl(page: PageRoute, sectionId?: string): string {
   if (page === 'admin') {
     return getCmdRoutePath();
+  }
+  if (page === 'admin-login') {
+    return getCmdLoginRoutePath();
   }
   if (sectionId && ABOUT_SECTION_ALIASES[sectionId]) {
     return `/about#${ABOUT_SECTION_ALIASES[sectionId]}`;
@@ -222,6 +245,12 @@ export function getPageMetadata(
         title: `${mediaTitle} & Releases | Limuru Dairy Co-op`,
         description:
           'Latest press releases, cooperative announcements, and news updates from Limuru Dairy Farmers’ Co-operative Society Ltd.',
+      };
+    case 'admin-login':
+      return {
+        title: 'Sign In · Site cPanel, CMD & Dispatch Admin | Limuru Dairy Co-op',
+        description:
+          'Private login portal for Site cPanel, CMD Console & Dispatch Admin at Limuru Dairy Co-operative Society.',
       };
     case 'admin':
       return {

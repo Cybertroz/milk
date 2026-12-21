@@ -9,6 +9,7 @@ import {
   Package,
   Phone,
   RefreshCw,
+  ShieldCheck,
   ShoppingBag,
   Trash2,
   Truck,
@@ -43,6 +44,7 @@ interface UserProfileModalProps {
   onReorder: (cartItems: Array<{ productId: string; quantity: number }>) => void;
   onGoShop: () => void;
   onOrdersCleared?: () => void;
+  onNavigateAdminLogin?: () => void;
 }
 
 export function UserProfileModal({
@@ -55,6 +57,7 @@ export function UserProfileModal({
   onReorder,
   onGoShop,
   onOrdersCleared,
+  onNavigateAdminLogin,
 }: UserProfileModalProps) {
   const { siteContent } = useSiteContent();
   const [orders, setOrders] = useState<OrderReceipt[]>([]);
@@ -533,15 +536,31 @@ export function UserProfileModal({
         </div>
 
         {/* Footer */}
-        <div className="bg-[#eef8fe] px-4 sm:px-6 py-3 border-t border-[#c3e8fb] flex items-center justify-between gap-3 text-xs text-[#0d2433]/75 shrink-0">
+        <div className="bg-[#eef8fe] px-4 sm:px-6 py-3 border-t border-[#c3e8fb] flex flex-wrap items-center justify-between gap-3 text-xs text-[#0d2433]/75 shrink-0">
           <span className="truncate">Fresh highland dairy sourced directly from 11,850 smallholder farmers.</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="font-bold text-[#0a74b5] hover:text-[#0d2433] cursor-pointer shrink-0"
-          >
-            Close
-          </button>
+          <div className="flex items-center gap-3 shrink-0 ml-auto">
+            {onNavigateAdminLogin && (
+              <button
+                type="button"
+                data-testid="profile-dispatch-login-btn"
+                onClick={() => {
+                  onClose();
+                  onNavigateAdminLogin();
+                }}
+                className="inline-flex items-center gap-1 font-bold text-[#0a74b5] hover:text-[#0d2433] cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Dispatch Login →</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="font-bold text-[#0a74b5] hover:text-[#0d2433] cursor-pointer shrink-0"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>

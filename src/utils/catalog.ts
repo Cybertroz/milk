@@ -500,14 +500,20 @@ export const DELIVERY_ZONES: DeliveryZone[] = [
   },
 ];
 
-export function getDeliveryZoneById(zoneId?: DeliveryZoneId): DeliveryZone {
+export function getDeliveryZoneById(
+  zoneId?: DeliveryZoneId,
+  deliveryZones: DeliveryZone[] = DELIVERY_ZONES,
+  fallbackThresholdKes: number = FREE_DELIVERY_THRESHOLD_KES
+): DeliveryZone {
+  const source = deliveryZones.length > 0 ? deliveryZones : DELIVERY_ZONES;
   return (
-    DELIVERY_ZONES.find((zone) => zone.id === zoneId) ?? {
+    source.find((zone) => zone.id === zoneId) ??
+    source[0] ?? {
       id: 'kiambu-ruaka',
       label: 'Kiambu Town, Ruaka & Kikuyu',
       region: 'Kiambu County',
       feeKes: STANDARD_DELIVERY_FEE_KES,
-      freeOverKes: FREE_DELIVERY_THRESHOLD_KES,
+      freeOverKes: fallbackThresholdKes,
       eta: 'Same-day afternoon route',
     }
   );
@@ -606,7 +612,12 @@ export function getDeliveryWindowById(windowId?: DeliveryWindowId): DeliveryWind
 export function calculateCartSummary(
   cart: CartItem[],
   deliveryZoneId?: DeliveryZoneId,
-  catalogProducts: Product[] = PRODUCTS
+  catalogProducts: Product[] = PRODUCTS,
+  options?: {
+    deliveryZones?: DeliveryZone[];
+    freeDeliveryThresholdKes?: number;
+    discountKes?: number;
+  }
 ) {
   const sourceProducts = catalogProducts.length > 0 ? catalogProducts : PRODUCTS;
   const detailedItems = cart
@@ -621,26 +632,39 @@ export function calculateCartSummary(
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  const zone = deliveryZoneId ? getDeliveryZoneById(deliveryZoneId) : null;
+  const fallbackThreshold =
+    options?.freeDeliveryThresholdKes && options.freeDeliveryThresholdKes > 0
+      ? Math.round(options.freeDeliveryThresholdKes)
+      : FREE_DELIVERY_THRESHOLD_KES;
+  const zoneList = options?.deliveryZones?.length ? options.deliveryZones : DELIVERY_ZONES;
+  const zone = deliveryZoneId
+    ? getDeliveryZoneById(deliveryZoneId, zoneList, fallbackThreshold)
+    : null;
   const zoneFee = zone ? zone.feeKes : STANDARD_DELIVERY_FEE_KES;
-  const thresholdKes = zone ? zone.freeOverKes : FREE_DELIVERY_THRESHOLD_KES;
+  const thresholdKes =
+    zone && zone.freeOverKes > 0 ? zone.freeOverKes : fallbackThreshold;
 
   const itemCount = detailedItems.reduce((sum, item) => sum + item.quantity, 0);
   const subtotalKes = detailedItems.reduce((sum, item) => sum + item.lineTotalKes, 0);
+  const rawDiscount = Math.max(0, Math.round(Number(options?.discountKes) || 0));
+  const discountKes = Math.min(subtotalKes, rawDiscount);
+  const discountedSubtotalKes = Math.max(0, subtotalKes - discountKes);
   const qualifiesFreeDelivery = subtotalKes >= thresholdKes;
   const deliveryFeeKes =
     subtotalKes === 0 ? 0 : qualifiesFreeDelivery ? 0 : zoneFee;
   const remainingForFreeDeliveryKes = Math.max(0, thresholdKes - subtotalKes);
   const freeDeliveryProgressPct = Math.min(
     100,
-    Math.round((subtotalKes / thresholdKes) * 100)
+    Math.round((subtotalKes / Math.max(1, thresholdKes)) * 100)
   );
-  const totalKes = subtotalKes + deliveryFeeKes;
+  const totalKes = discountedSubtotalKes + deliveryFeeKes;
 
   return {
     detailedItems,
     itemCount,
     subtotalKes,
+    discountKes,
+    freeDeliveryThresholdKes: thresholdKes,
     qualifiesFreeDelivery,
     deliveryFeeKes,
     remainingForFreeDeliveryKes,
@@ -820,10 +844,11 @@ export const WHOLESALE_PACKS: WholesalePack[] = [
 export function calculateWholesaleQuoteEstimate(
   lines: BulkQuoteLineInput[],
   deliveryZoneId: DeliveryZoneId = 'limuru-tigoni',
-  wholesalePacks: WholesalePack[] = WHOLESALE_PACKS
+  wholesalePacks: WholesalePack[] = WHOLESALE_PACKS,
+  deliveryZones: DeliveryZone[] = DELIVERY_ZONES
 ) {
   const sourcePacks = wholesalePacks.length > 0 ? wholesalePacks : WHOLESALE_PACKS;
-  const zone = getDeliveryZoneById(deliveryZoneId);
+  const zone = getDeliveryZoneById(deliveryZoneId, deliveryZones);
   const detailedLines = lines
     .map((line) => {
       const pack = sourcePacks.find((p) => p.id === line.packId);
@@ -1039,12 +1064,26 @@ export function validateCheckoutForm(
 export function buildWhatsAppOrderUrl(
   cart: CartItem[],
   customer?: Partial<CheckoutFormData>,
-  catalogProducts: Product[] = PRODUCTS
+  catalogProducts: Product[] = PRODUCTS,
+  options?: {
+    deliveryZones?: DeliveryZone[];
+    freeDeliveryThresholdKes?: number;
+    promoCode?: string;
+    discountKes?: number;
+  }
 ): string {
   const zone = customer?.deliveryZoneId
-    ? getDeliveryZoneById(customer.deliveryZoneId)
+    ? getDeliveryZoneById(
+        customer.deliveryZoneId,
+        options?.deliveryZones,
+        options?.freeDeliveryThresholdKes
+      )
     : undefined;
-  const summary = calculateCartSummary(cart, zone?.id, catalogProducts);
+  const summary = calculateCartSummary(cart, zone?.id, catalogProducts, {
+    deliveryZones: options?.deliveryZones,
+    freeDeliveryThresholdKes: options?.freeDeliveryThresholdKes,
+    discountKes: options?.discountKes,
+  });
   const lines: string[] = [
     'Hello Limuru Dairy, I would like to place an order:',
     '',
@@ -1058,6 +1097,10 @@ export function buildWhatsAppOrderUrl(
 
   lines.push('');
   lines.push(`Subtotal: KES ${summary.subtotalKes}`);
+  if (summary.discountKes > 0) {
+    const cleanCode = sanitizeTextInput(options?.promoCode ?? customer?.promoCode, 24).toUpperCase();
+    lines.push(`Promo Discount${cleanCode ? ` (${cleanCode})` : ''}: -KES ${summary.discountKes}`);
+  }
   lines.push(
     `Delivery (${zone ? zone.label : 'Standard'}): ${
       summary.deliveryFeeKes === 0 ? 'FREE' : `KES ${summary.deliveryFeeKes}`
@@ -1144,17 +1187,38 @@ function generateClientSafeOrderSuffix(): string {
 export function createOrderReceipt(
   cart: CartItem[],
   form: CheckoutFormData,
-  options?: { persisted?: boolean; orderNumber?: string; catalogProducts?: Product[] }
+  options?: {
+    persisted?: boolean;
+    orderNumber?: string;
+    catalogProducts?: Product[];
+    deliveryZones?: DeliveryZone[];
+    freeDeliveryThresholdKes?: number;
+    promoCode?: string;
+    discountKes?: number;
+  }
 ): OrderReceipt {
-  const zone = getDeliveryZoneById(form.deliveryZoneId);
+  const zone = getDeliveryZoneById(
+    form.deliveryZoneId,
+    options?.deliveryZones,
+    options?.freeDeliveryThresholdKes
+  );
   const windowOpt = getDeliveryWindowById(form.deliveryWindowId);
   const summary = calculateCartSummary(
     cart,
     form.deliveryZoneId ? zone.id : undefined,
-    options?.catalogProducts
+    options?.catalogProducts,
+    {
+      deliveryZones: options?.deliveryZones,
+      freeDeliveryThresholdKes: options?.freeDeliveryThresholdKes,
+      discountKes: options?.discountKes,
+    }
   );
   const orderNumber = options?.orderNumber ?? `LDF-${generateClientSafeOrderSuffix()}`;
   const cleanEmail = sanitizeAndValidateEmail(form.email);
+  const cleanPromoCode =
+    summary.discountKes > 0
+      ? sanitizeTextInput(options?.promoCode ?? form.promoCode, 24).toUpperCase()
+      : '';
   return {
     orderNumber,
     customerName: sanitizeTextInput(form.fullName, 120),
@@ -1175,6 +1239,9 @@ export function createOrderReceipt(
       lineTotalKes: entry.lineTotalKes,
     })),
     subtotalKes: summary.subtotalKes,
+    ...(cleanPromoCode && summary.discountKes > 0
+      ? { promoCode: cleanPromoCode, discountKes: summary.discountKes }
+      : {}),
     deliveryFeeKes: summary.deliveryFeeKes,
     totalKes: summary.totalKes,
     placedAt: new Date().toLocaleString('en-KE', {

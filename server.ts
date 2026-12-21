@@ -4,16 +4,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import compression from 'compression';
+import QRCode from 'qrcode';
 import type {
+  AdminRole,
   AuditLogEntry,
   BulkQuoteLineInput,
   BulkQuoteRequest,
   CheckoutFormData,
   ContactInquiryRecord,
   ContactTopic,
+  DeliveryZone,
   DeliveryZoneId,
   FarmerServiceRequestRecord,
   FarmerServiceType,
+  PromoCode,
+  PublicCpanelUser,
+  SalesRosterMember,
   SiteEditableContent,
 } from './src/types/dairy.ts';
 import {
@@ -91,6 +97,9 @@ import {
 import {
   createDefaultSiteContent,
   createFactorySiteContent,
+  getFreeDeliveryThresholdKes,
+  getResolvedProducts,
+  getVisibleDeliveryZones,
   getVisibleProducts,
   getVisibleWholesalePacks,
   mergeSiteContentWithOverrides,
@@ -98,18 +107,64 @@ import {
   validateUploadedImageDataUrl,
 } from './src/utils/siteContent.ts';
 import {
+  evaluatePromoCode,
+  getPublicActiveDeals,
+  normalizePromoCode,
+  sanitizePromoCodeInput,
+} from './src/utils/promos.ts';
+import {
   buildIntegrationsEnvOverlay,
   createAuditLogEntry,
+  createEmptyUserTotpRecord,
   maskIntegrationsForClient,
+  maskUserTotpStatus,
   mergeIntegrationsUpdate,
+  normalizeTotpUserKey,
   readEncryptedIntegrations,
+  resolveUserTotpRecord,
   writeEncryptedIntegrations,
   type StoredIntegrationsConfig,
+  type StoredTotpVaultConfig,
 } from './src/utils/adminVault.ts';
+import {
+  buildSalesAssignmentWhatsAppUrl,
+  normalizeCpanelUsername,
+} from './src/utils/whatsappDispatch.ts';
+import {
+  evaluateAutoDispatchTransition,
+  resolveDispatchAutomationConfig,
+  resolvePaidOrderInitialStatus,
+} from './src/utils/dispatchAutomation.ts';
+import {
+  buildOtpAuthUri,
+  createTotpChallengeToken,
+  generateRecoveryCodes,
+  generateTotpSecretBase32,
+  hashRecoveryCode,
+  verifyAndConsumeRecoveryCode,
+  verifyTotpChallengeToken,
+  verifyTotpCode,
+} from './src/utils/totp.ts';
+import { verifyFirebaseGoogleIdToken } from './src/utils/firebaseIdToken.ts';
 
 interface NewsletterSubscriber {
   email: string;
   subscribedAt: string;
+}
+
+interface StoredCpanelUserRecord {
+  id: string;
+  name: string;
+  username: string;
+  email?: string;
+  phone: string;
+  role: AdminRole;
+  active: boolean;
+  requireTotp: boolean;
+  passcodeHash: string;
+  createdAt: string;
+  createdBy: string;
+  lastLoginAt?: string;
 }
 
 interface StoreData {
@@ -118,8 +173,11 @@ interface StoreData {
   newsletter: NewsletterSubscriber[];
   farmerRequests: FarmerServiceRequestRecord[];
   inquiries: ContactInquiryRecord[];
+  promoCodes?: PromoCode[];
   auditLog?: AuditLogEntry[];
+  cpanelUsers?: StoredCpanelUserRecord[];
   adminCredentialHash?: string;
+  dispatcherCredentialHash?: string;
   siteContent?: SiteEditableContent;
 }
 
@@ -143,6 +201,8 @@ const ALLOWED_PACK_IDS = new Set(WHOLESALE_PACKS.map((p) => p.id));
 
 let cachedIntegrations: StoredIntegrationsConfig | null = null;
 let cachedIntegrationsAt = 0;
+let cachedVaultTotpEnabled = false;
+let cachedVaultTotpUserKeys = new Set<string>();
 const INTEGRATIONS_CACHE_MS = 10_000;
 
 async function getSavedIntegrations(forceRefresh = false): Promise<StoredIntegrationsConfig> {
@@ -153,7 +213,26 @@ async function getSavedIntegrations(forceRefresh = false): Promise<StoredIntegra
   const loaded = await readEncryptedIntegrations(DATA_DIR);
   cachedIntegrations = loaded;
   cachedIntegrationsAt = now;
+  cachedVaultTotpEnabled = Boolean(loaded.totp?.enabled && loaded.totp.secret.trim());
+  const nextKeys = new Set<string>();
+  if (loaded.totpUsers) {
+    for (const [k, rec] of Object.entries(loaded.totpUsers)) {
+      if (rec?.enabled && rec.secret?.trim()) {
+        nextKeys.add(normalizeTotpUserKey(k));
+      }
+    }
+  }
+  cachedVaultTotpUserKeys = nextKeys;
   return loaded;
+}
+
+function isCmdTotpActiveForUserSync(userKey: string, allowLegacyOwnerFallback: boolean): boolean {
+  const cleanKey = normalizeTotpUserKey(userKey);
+  if (cachedVaultTotpUserKeys.has(cleanKey)) return true;
+  if (allowLegacyOwnerFallback) {
+    return Boolean(process.env.CMD_TOTP_SECRET?.trim()) || cachedVaultTotpEnabled;
+  }
+  return false;
 }
 
 function invalidateIntegrationsCache(): void {
@@ -297,10 +376,16 @@ async function ensureStoreFile(): Promise<StoreData> {
       newsletter: Array.isArray(parsed.newsletter) ? parsed.newsletter : [],
       farmerRequests: Array.isArray(parsed.farmerRequests) ? parsed.farmerRequests : [],
       inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+      promoCodes: Array.isArray(parsed.promoCodes) ? parsed.promoCodes : [],
       auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog.slice(0, MAX_AUDIT_LOG) : [],
+      cpanelUsers: Array.isArray(parsed.cpanelUsers) ? parsed.cpanelUsers : [],
       adminCredentialHash:
         typeof parsed.adminCredentialHash === 'string'
           ? parsed.adminCredentialHash
+          : undefined,
+      dispatcherCredentialHash:
+        typeof parsed.dispatcherCredentialHash === 'string'
+          ? parsed.dispatcherCredentialHash
           : undefined,
       siteContent:
         parsed.siteContent && typeof parsed.siteContent === 'object'
@@ -314,7 +399,9 @@ async function ensureStoreFile(): Promise<StoreData> {
       newsletter: [],
       farmerRequests: [],
       inquiries: [],
+      promoCodes: [],
       auditLog: [],
+      cpanelUsers: [],
     };
     await atomicWriteJson(STORE_PATH, initial);
     return initial;
@@ -438,8 +525,11 @@ function updateStore<T>(mutator: (data: StoreData) => T | Promise<T>): Promise<T
   return nextRun;
 }
 
-function isValidDeliveryZone(id: unknown): id is DeliveryZoneId {
-  return typeof id === 'string' && DELIVERY_ZONES.some((z) => z.id === id);
+function isValidDeliveryZone(
+  id: unknown,
+  zones: DeliveryZone[] = DELIVERY_ZONES
+): id is DeliveryZoneId {
+  return typeof id === 'string' && zones.some((z) => z.id === id);
 }
 
 function getClientIp(req: Request): string {
@@ -547,7 +637,10 @@ app.use((req, res, next) => {
   ) {
     res.setHeader('Cache-Control', 'no-store');
   }
-  const isPrivateCmdRoute = isCmdRoutePath(req.path, getCmdRoutePath());
+  const normalizedAdminCheckPath = req.path.replace(/\/+$/, '').toLowerCase() || '/';
+  const isPrivateCmdRoute =
+    isCmdRoutePath(req.path, getCmdRoutePath()) ||
+    normalizedAdminCheckPath === '/cpanel-login';
   const isPrivateAdminApi = req.path.startsWith('/api/admin/');
   if (isPrivateCmdRoute || isPrivateAdminApi) {
     const lockedCacheControl = 'no-store, no-cache, must-revalidate';
@@ -580,6 +673,16 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (isSensitiveHiddenPath(req.path, { allowViteDevCache: !isProd })) {
     return res.status(404).end();
+  }
+  return next();
+});
+
+// Keep encrypted integrations & Google Authenticator state hydrated across cold starts
+app.use('/api/admin', async (_req, _res, next) => {
+  try {
+    await getSavedIntegrations();
+  } catch {
+    // Non-fatal fallback to env vars
   }
   return next();
 });
@@ -626,8 +729,8 @@ app.post(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required for image uploads.' });
     }
 
     const body = req.body as { dataUrl?: unknown; label?: unknown };
@@ -691,8 +794,8 @@ app.put(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to edit site content.' });
     }
 
     try {
@@ -746,6 +849,51 @@ app.use(
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'limuru-dairy-api' });
 });
+
+// Public active promotional banner deals (only codes flagged showAsBanner)
+app.get('/api/promos/active-deals', enforceRateLimit(lookupLimiter), async (_req, res) => {
+  try {
+    const store = await readStore();
+    return res.json({ deals: getPublicActiveDeals(store.promoCodes) });
+  } catch {
+    return res.json({ deals: [] });
+  }
+});
+
+// Rate-limited server-side promo code validator (computes subtotal from real catalog)
+app.post(
+  '/api/promos/validate',
+  enforceRateLimit(lookupLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    try {
+      const body = req.body as { code?: unknown; cart?: unknown };
+      const cleanCode = normalizePromoCode(body.code);
+      if (!cleanCode) {
+        return res.status(400).json({ valid: false, message: 'Enter a promo code.' });
+      }
+      const store = await readStore();
+      const liveCatalog = getVisibleProducts(store.siteContent);
+      const allowedIds = new Set(liveCatalog.map((p) => p.id));
+      const cleanCart = sanitizeCartItemsClient(
+        body.cart,
+        allowedIds.size > 0 ? allowedIds : ALLOWED_PRODUCT_IDS
+      );
+      const subtotalKes = cleanCart.reduce((sum, entry) => {
+        const prod = liveCatalog.find((p) => p.id === entry.productId);
+        return sum + (prod ? prod.priceKes * entry.quantity : 0);
+      }, 0);
+      const found = (store.promoCodes ?? []).find((p) => p.code === cleanCode);
+      const evalResult = evaluatePromoCode(found, subtotalKes);
+      if (!evalResult.valid) {
+        return res.status(400).json(evalResult);
+      }
+      return res.json(evalResult);
+    } catch {
+      return res.status(500).json({ valid: false, message: 'Unable to validate promo code.' });
+    }
+  }
+);
 
 // Dynamic subdomain-aware robots.txt (never lists private admin routes)
 app.get('/robots.txt', (req, res) => {
@@ -963,9 +1111,11 @@ app.post(
           ? body.form
           : {};
 
+      const liveZones = getVisibleDeliveryZones(currentStoreForCatalog.siteContent);
+      const liveThreshold = getFreeDeliveryThresholdKes(currentStoreForCatalog.siteContent);
       if (
         rawForm.deliveryZoneId !== undefined &&
-        !isValidDeliveryZone(rawForm.deliveryZoneId)
+        !isValidDeliveryZone(rawForm.deliveryZoneId, liveZones)
       ) {
         return res.status(400).json({ error: 'Please select a valid delivery zone.' });
       }
@@ -994,12 +1144,14 @@ app.post(
         });
       }
 
-      const deliveryZoneId: DeliveryZoneId = rawForm.deliveryZoneId ?? 'kiambu-ruaka';
+      const deliveryZoneId: DeliveryZoneId =
+        rawForm.deliveryZoneId ?? liveZones[0]?.id ?? 'kiambu-ruaka';
       const deliveryWindowId =
         rawForm.deliveryWindowId === 'afternoon' ||
         rawForm.deliveryWindowId === 'evening'
           ? rawForm.deliveryWindowId
           : 'morning';
+      const cleanPromoInput = normalizePromoCode(rawForm.promoCode);
 
       const cleanForm: CheckoutFormData = {
         fullName: sanitizeTextInput(rawForm.fullName, 120),
@@ -1009,6 +1161,7 @@ app.post(
         paymentMethod: rawForm.paymentMethod === 'cash' ? 'cash' : 'mpesa',
         deliveryZoneId,
         deliveryWindowId,
+        ...(cleanPromoInput ? { promoCode: cleanPromoInput } : {}),
       };
 
       const validationErrors = validateCheckoutForm(cleanForm);
@@ -1023,10 +1176,32 @@ app.post(
 
       const receipt = await updateStore((store) => {
         const liveProducts = getVisibleProducts(store.siteContent);
+        const catalogList = liveProducts.length > 0 ? liveProducts : PRODUCTS;
+        const currentZones = getVisibleDeliveryZones(store.siteContent);
+        const currentThreshold = getFreeDeliveryThresholdKes(store.siteContent);
+        const rawSubtotal = cleanCart.reduce((sum, entry) => {
+          const prod = catalogList.find((p) => p.id === entry.productId);
+          return sum + (prod ? prod.priceKes * entry.quantity : 0);
+        }, 0);
+        let appliedPromoCode: string | undefined;
+        let appliedDiscountKes = 0;
+        if (cleanPromoInput) {
+          const promoObj = (store.promoCodes ?? []).find((p) => p.code === cleanPromoInput);
+          const ev = evaluatePromoCode(promoObj, rawSubtotal);
+          if (ev.valid && promoObj) {
+            appliedPromoCode = promoObj.code;
+            appliedDiscountKes = ev.discountKes;
+            promoObj.usedCount = (promoObj.usedCount ?? 0) + 1;
+          }
+        }
         const created = createOrderReceipt(cleanCart, cleanForm, {
           persisted: true,
           orderNumber: generateSecureOrderNumber(),
-          catalogProducts: liveProducts.length > 0 ? liveProducts : PRODUCTS,
+          catalogProducts: catalogList,
+          deliveryZones: currentZones,
+          freeDeliveryThresholdKes: currentThreshold,
+          promoCode: appliedPromoCode,
+          discountKes: appliedDiscountKes,
         });
         created.statusUpdatedAt = new Date().toISOString();
         store.orders.unshift({ ...created, lookupTokenHash });
@@ -1410,9 +1585,11 @@ app.post(
           ? body.form
           : {};
 
+      const liveMpesaZones = getVisibleDeliveryZones(currentStoreForMpesa.siteContent);
+      const liveMpesaThreshold = getFreeDeliveryThresholdKes(currentStoreForMpesa.siteContent);
       if (
         rawForm.deliveryZoneId !== undefined &&
-        !isValidDeliveryZone(rawForm.deliveryZoneId)
+        !isValidDeliveryZone(rawForm.deliveryZoneId, liveMpesaZones)
       ) {
         return res.status(400).json({ error: 'Please select a valid delivery zone.' });
       }
@@ -1429,12 +1606,14 @@ app.post(
         });
       }
 
-      const deliveryZoneId: DeliveryZoneId = rawForm.deliveryZoneId ?? 'kiambu-ruaka';
+      const deliveryZoneId: DeliveryZoneId =
+        rawForm.deliveryZoneId ?? liveMpesaZones[0]?.id ?? 'kiambu-ruaka';
       const deliveryWindowId =
         rawForm.deliveryWindowId === 'afternoon' ||
         rawForm.deliveryWindowId === 'evening'
           ? rawForm.deliveryWindowId
           : 'morning';
+      const cleanMpesaPromo = normalizePromoCode(rawForm.promoCode);
 
       const cleanForm: CheckoutFormData = {
         fullName: sanitizeTextInput(rawForm.fullName, 120),
@@ -1444,6 +1623,7 @@ app.post(
         paymentMethod: 'mpesa',
         deliveryZoneId,
         deliveryWindowId,
+        ...(cleanMpesaPromo ? { promoCode: cleanMpesaPromo } : {}),
       };
 
       const validationErrors = validateCheckoutForm(cleanForm);
@@ -1462,11 +1642,33 @@ app.post(
         });
       }
 
+      const mpesaCatalogList = liveMpesaCatalog.length > 0 ? liveMpesaCatalog : PRODUCTS;
+      const mpesaSubtotal = cleanCart.reduce((sum, entry) => {
+        const prod = mpesaCatalogList.find((p) => p.id === entry.productId);
+        return sum + (prod ? prod.priceKes * entry.quantity : 0);
+      }, 0);
+      let appliedMpesaPromoCode: string | undefined;
+      let appliedMpesaDiscount = 0;
+      if (cleanMpesaPromo) {
+        const promoObj = (currentStoreForMpesa.promoCodes ?? []).find(
+          (p) => p.code === cleanMpesaPromo
+        );
+        const ev = evaluatePromoCode(promoObj, mpesaSubtotal);
+        if (ev.valid && promoObj) {
+          appliedMpesaPromoCode = promoObj.code;
+          appliedMpesaDiscount = ev.discountKes;
+        }
+      }
+
       const orderNumber = generateSecureOrderNumber();
       const baseReceipt = createOrderReceipt(cleanCart, cleanForm, {
         persisted: true,
         orderNumber,
-        catalogProducts: liveMpesaCatalog.length > 0 ? liveMpesaCatalog : PRODUCTS,
+        catalogProducts: mpesaCatalogList,
+        deliveryZones: liveMpesaZones,
+        freeDeliveryThresholdKes: liveMpesaThreshold,
+        promoCode: appliedMpesaPromoCode,
+        discountKes: appliedMpesaDiscount,
       });
 
       const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
@@ -1506,6 +1708,14 @@ app.post(
       }
 
       const pendingReceipt = await updateStore((store) => {
+        if (appliedMpesaPromoCode) {
+          const targetPromo = (store.promoCodes ?? []).find(
+            (p) => p.code === appliedMpesaPromoCode
+          );
+          if (targetPromo) {
+            targetPromo.usedCount = (targetPromo.usedCount ?? 0) + 1;
+          }
+        }
         const record: StoredOrderRecord = {
           ...baseReceipt,
           status: 'confirmed',
@@ -1551,7 +1761,8 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
       return res.status(400).json({ error: 'Invalid order reference.' });
     }
 
-    const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
+    const runtimeEnv = await getRuntimeEnv();
+    const mpesaConfig = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
     if (!verifyMpesaCallbackToken(orderNumber, req.query.sig, mpesaConfig.callbackSecret)) {
       return res.status(403).json({ error: 'Invalid callback signature.' });
     }
@@ -1561,15 +1772,30 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
       return res.status(400).json({ error: 'Invalid Daraja callback payload.' });
     }
 
-    const paidConfirmed = await updateStore((store) => {
+    const autoConfig = resolveDispatchAutomationConfig(runtimeEnv);
+    const nowIso = new Date().toISOString();
+
+    const callbackResult = await updateStore<{
+      outcome: 'not_found' | 'already_paid' | 'paid_confirmed' | 'payment_declined';
+      order?: ReturnType<typeof toPublicOrderReceipt>;
+      trigger?: OrderNotificationTrigger;
+    }>((store) => {
       const target = store.orders.find((o) => o.orderNumber === orderNumber);
-      if (!target) return false;
+      if (!target) return { outcome: 'not_found' };
       if (
         target.mpesaCheckoutRequestId &&
         target.mpesaCheckoutRequestId !== parsed.checkoutRequestId
       ) {
-        return false;
+        return { outcome: 'not_found' };
       }
+
+      // Idempotency guard for Safaricom webhook retries
+      if (target.paymentStatus === 'paid') {
+        return { outcome: 'already_paid', order: toPublicOrderReceipt(target) };
+      }
+
+      target.mpesaCallbackReceivedAt = nowIso;
+      target.mpesaResultCode = parsed.resultCode;
 
       if (parsed.isSuccess) {
         if (
@@ -1578,35 +1804,72 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
         ) {
           target.paymentStatus = 'failed';
           target.paymentMessage = 'Paid amount did not match order total.';
-          return false;
+          appendAudit(
+            store,
+            'daraja-callback',
+            'mpesa_callback_amount_mismatch',
+            orderNumber,
+            `Received KES ${parsed.amountKes} instead of KES ${target.totalKes}.`
+          );
+          return { outcome: 'payment_declined', order: toPublicOrderReceipt(target) };
         }
+        const nextStatus = resolvePaidOrderInitialStatus(autoConfig);
         target.paymentStatus = 'paid';
-        target.status = 'confirmed';
-        target.statusUpdatedAt = new Date().toISOString();
+        target.status = nextStatus;
+        target.statusUpdatedAt = nowIso;
         if (parsed.mpesaReceiptNumber) {
           target.mpesaReceiptNumber = parsed.mpesaReceiptNumber;
         }
-        target.paymentMessage = parsed.resultDesc;
-        return true;
-      } else if (parsed.isCancelled) {
-        if (target.paymentStatus !== 'paid') {
-          target.paymentStatus = 'cancelled';
-          target.paymentMessage = parsed.resultDesc;
+        if (parsed.transactionDate) {
+          target.mpesaTransactionDate = parsed.transactionDate;
         }
-      } else if (target.paymentStatus !== 'paid') {
+        target.paymentMessage = parsed.resultDesc;
+        appendAudit(
+          store,
+          'daraja-callback',
+          'mpesa_callback_paid',
+          orderNumber,
+          `Confirmed M-Pesa payment${parsed.mpesaReceiptNumber ? ` (${parsed.mpesaReceiptNumber})` : ''} and moved order to "${nextStatus}".`
+        );
+        return {
+          outcome: 'paid_confirmed',
+          order: toPublicOrderReceipt(target),
+          trigger: nextStatus === 'packing' ? 'packing' : 'payment_paid',
+        };
+      } else if (parsed.isCancelled) {
+        target.paymentStatus = 'cancelled';
+        target.paymentMessage = parsed.resultDesc;
+        appendAudit(
+          store,
+          'daraja-callback',
+          'mpesa_callback_cancelled',
+          orderNumber,
+          `Customer cancelled M-Pesa STK prompt (${parsed.resultCode}).`
+        );
+        return { outcome: 'payment_declined', order: toPublicOrderReceipt(target) };
+      } else {
         target.paymentStatus = 'failed';
         target.paymentMessage = parsed.resultDesc;
+        appendAudit(
+          store,
+          'daraja-callback',
+          'mpesa_callback_failed',
+          orderNumber,
+          `M-Pesa STK Push failed (${parsed.resultCode}): ${parsed.resultDesc}`
+        );
+        return { outcome: 'payment_declined', order: toPublicOrderReceipt(target) };
       }
-      return false;
     });
 
-    if (paidConfirmed) {
+    if (callbackResult.outcome === 'paid_confirmed') {
       await notifyAndPersistOrderEvent(
         orderNumber,
-        'payment_paid',
+        callbackResult.trigger ?? 'payment_paid',
         getRequestPublicOrigin(req),
         'payment_updated'
       );
+    } else if (callbackResult.outcome === 'payment_declined' && callbackResult.order) {
+      orderRealtimeHub.publish(orderNumber, callbackResult.order, 'payment_updated');
     }
 
     return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
@@ -1645,7 +1908,9 @@ app.get(
         return res.status(404).json({ error: 'Order could not be verified.' });
       }
 
-      const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
+      const runtimeEnv = await getRuntimeEnv();
+      const mpesaConfig = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
+      const autoConfig = resolveDispatchAutomationConfig(runtimeEnv);
 
       if (
         found.paymentStatus === 'pending' &&
@@ -1658,22 +1923,36 @@ app.get(
             found.mpesaCheckoutRequestId
           );
           if (queryResult && !queryResult.isPending) {
+            const nowIso = new Date().toISOString();
             const updated = await updateStore((latestStore) => {
               const record = latestStore.orders.find(
                 (o) => o.orderNumber === orderNumber
               );
               if (!record) return null;
+              if (record.paymentStatus === 'paid') {
+                return toPublicOrderReceipt(record);
+              }
+              record.mpesaCallbackReceivedAt = nowIso;
+              if (queryResult.resultCode !== null) {
+                record.mpesaResultCode = queryResult.resultCode;
+              }
               if (queryResult.isSuccess) {
+                const nextStatus = resolvePaidOrderInitialStatus(autoConfig);
                 record.paymentStatus = 'paid';
-                record.status = 'confirmed';
-                record.statusUpdatedAt = new Date().toISOString();
+                record.status = nextStatus;
+                record.statusUpdatedAt = nowIso;
                 record.paymentMessage = queryResult.resultDesc;
+                appendAudit(
+                  latestStore,
+                  'daraja-stk-query',
+                  'mpesa_query_paid',
+                  orderNumber,
+                  `Verified M-Pesa payment via STK Query and moved order to "${nextStatus}".`
+                );
               } else if (queryResult.isCancelled) {
-                if (record.paymentStatus !== 'paid') {
-                  record.paymentStatus = 'cancelled';
-                  record.paymentMessage = queryResult.resultDesc;
-                }
-              } else if (record.paymentStatus !== 'paid') {
+                record.paymentStatus = 'cancelled';
+                record.paymentMessage = queryResult.resultDesc;
+              } else {
                 record.paymentStatus = 'failed';
                 record.paymentMessage = queryResult.resultDesc;
               }
@@ -1683,12 +1962,13 @@ app.get(
               if (updated.paymentStatus === 'paid') {
                 const notified = await notifyAndPersistOrderEvent(
                   orderNumber,
-                  'payment_paid',
+                  updated.status === 'packing' ? 'packing' : 'payment_paid',
                   getRequestPublicOrigin(req),
                   'payment_updated'
                 );
                 return res.json({ order: notified?.order ?? updated, mode: 'daraja' });
               }
+              orderRealtimeHub.publish(orderNumber, updated, 'payment_updated');
               return res.json({ order: updated, mode: 'daraja' });
             }
           }
@@ -1718,7 +1998,8 @@ app.post(
         return res.status(403).json({ error: 'Invalid request origin.' });
       }
 
-      const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
+      const runtimeEnv = await getRuntimeEnv();
+      const mpesaConfig = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
       if (mpesaConfig.isConfigured) {
         return res.status(403).json({
           error: 'Sandbox simulator is disabled while Safaricom Daraja credentials are active.',
@@ -1738,6 +2019,7 @@ app.post(
       const action = body.action === 'cancel' ? 'cancel' : 'confirm';
       const providedToken = body.lookupToken ?? req.get('x-lookup-token');
       const providedPhone = req.get('x-verify-phone');
+      const autoConfig = resolveDispatchAutomationConfig(runtimeEnv);
 
       const result = await updateStore((store) => {
         const record = store.orders.find((o) => o.orderNumber === orderNumber);
@@ -1754,9 +2036,12 @@ app.post(
         }
 
         if (action === 'confirm') {
+          const nextStatus = resolvePaidOrderInitialStatus(autoConfig);
           record.paymentStatus = 'paid';
-          record.status = 'confirmed';
+          record.status = nextStatus;
           record.statusUpdatedAt = new Date().toISOString();
+          record.mpesaCallbackReceivedAt = record.statusUpdatedAt;
+          record.mpesaResultCode = 0;
           record.mpesaReceiptNumber = `SBX${crypto
             .randomBytes(4)
             .toString('hex')
@@ -1767,6 +2052,7 @@ app.post(
               : 'Simulated Sandbox M-Pesa Paybill payment confirmed.';
         } else {
           record.paymentStatus = 'cancelled';
+          record.mpesaResultCode = 1032;
           record.paymentMessage = 'Request cancelled by user in Sandbox Preview.';
         }
 
@@ -1780,7 +2066,7 @@ app.post(
       if (action === 'confirm') {
         const notified = await notifyAndPersistOrderEvent(
           orderNumber,
-          'payment_paid',
+          result.status === 'packing' ? 'packing' : 'payment_paid',
           getRequestPublicOrigin(req),
           'payment_updated'
         );
@@ -1791,6 +2077,7 @@ app.post(
         });
       }
 
+      orderRealtimeHub.publish(orderNumber, result, 'payment_updated');
       return res.json({ ok: true, order: result });
     } catch {
       return res.status(500).json({ error: 'Unable to update sandbox payment.' });
@@ -1810,14 +2097,15 @@ app.post(
       }
       const body = req.body as Partial<BulkQuoteRequest>;
 
+      const quoteStore = await readStore();
+      const liveQuoteZones = getVisibleDeliveryZones(quoteStore.siteContent);
       if (
         body.deliveryZoneId !== undefined &&
-        !isValidDeliveryZone(body.deliveryZoneId)
+        !isValidDeliveryZone(body.deliveryZoneId, liveQuoteZones)
       ) {
         return res.status(400).json({ error: 'Please select a valid delivery zone.' });
       }
 
-      const quoteStore = await readStore();
       const livePacks = getVisibleWholesalePacks(quoteStore.siteContent);
       const allowedLivePackIds = new Set(livePacks.map((p) => p.id));
       const { lines: cleanItems, hasInvalidPack } = sanitizeBulkQuoteLines(
@@ -1830,7 +2118,8 @@ app.post(
         });
       }
 
-      const deliveryZoneId: DeliveryZoneId = body.deliveryZoneId ?? 'limuru-tigoni';
+      const deliveryZoneId: DeliveryZoneId =
+        body.deliveryZoneId ?? liveQuoteZones[0]?.id ?? 'limuru-tigoni';
 
       const cleanPayload: BulkQuoteRequest = {
         organizationName: sanitizeTextInput(body.organizationName, 140),
@@ -1853,10 +2142,12 @@ app.post(
 
       const quote = await updateStore((store) => {
         const currentLivePacks = getVisibleWholesalePacks(store.siteContent);
+        const currentLiveZones = getVisibleDeliveryZones(store.siteContent);
         const estimate = calculateWholesaleQuoteEstimate(
           cleanPayload.items,
           cleanPayload.deliveryZoneId,
-          currentLivePacks
+          currentLivePacks,
+          currentLiveZones
         );
         const created = {
           quoteNumber: generateSecureQuoteNumber(),
@@ -2140,18 +2431,109 @@ function getConfiguredAdminEmails(): Set<string> {
   return new Set(['nduurapeter@gmail.com', ...configured]);
 }
 
-function extractAdminActor(req: Request): { actor: string; method: 'email' | 'passcode' } | null {
+function isPrimaryOwnerUserKey(userKey: string): boolean {
+  const clean = normalizeTotpUserKey(userKey);
+  return clean === 'owner-admin' || getConfiguredAdminEmails().has(clean);
+}
+
+function toPublicCpanelUser(
+  u: StoredCpanelUserRecord,
+  saved: StoredIntegrationsConfig
+): PublicCpanelUser {
+  const totpRec = resolveUserTotpRecord(saved, u.id, false);
+  return {
+    id: u.id,
+    name: u.name,
+    username: u.username,
+    ...(u.email ? { email: u.email } : {}),
+    phone: u.phone,
+    role: u.role,
+    active: u.active,
+    requireTotp: u.requireTotp,
+    totpEnabled: Boolean(totpRec?.enabled && totpRec.secret?.trim()),
+    remainingRecoveryCodes: Array.isArray((totpRec as any)?.recoveryCodes) ? (totpRec as any).recoveryCodes.length : 0,
+    createdAt: u.createdAt,
+    createdBy: u.createdBy,
+    ...(u.lastLoginAt ? { lastLoginAt: u.lastLoginAt } : {}),
+  };
+}
+
+function toSalesRosterMember(u: StoredCpanelUserRecord): SalesRosterMember {
+  return {
+    id: u.id,
+    name: u.name,
+    username: u.username,
+    phone: u.phone,
+    role: u.role,
+    active: u.active,
+  };
+}
+
+async function resolveTotpForUser(userKey: string, allowLegacyOwnerFallback: boolean) {
+  const saved = await getSavedIntegrations();
+  const envSecret = (process.env.CMD_TOTP_SECRET || '').trim();
+  const envReqDispatcher =
+    (process.env.CMD_TOTP_REQUIRE_DISPATCHER || '').trim().toLowerCase() === 'true';
+
+  const resolved = resolveUserTotpRecord(saved, userKey, allowLegacyOwnerFallback);
+
+  if (allowLegacyOwnerFallback && envSecret) {
+    return {
+      enabled: true,
+      source: 'env' as const,
+      secret: envSecret,
+      issuer: (process.env.CMD_TOTP_ISSUER || resolved?.issuer || 'Limuru Dairy cPanel').trim(),
+      requireDispatcher: envReqDispatcher || Boolean(saved.totp?.requireDispatcher),
+      lastUsedStep: resolved?.lastUsedStep ?? null,
+      recoveryHashes: Array.isArray(resolved?.recoveryHashes) ? resolved.recoveryHashes : [],
+    };
+  }
+
+  if (resolved?.enabled && resolved.secret.trim()) {
+    return {
+      enabled: true,
+      source: 'cpanel' as const,
+      secret: resolved.secret.trim(),
+      issuer: resolved.issuer || 'Limuru Dairy cPanel',
+      requireDispatcher: Boolean(saved.totp?.requireDispatcher),
+      lastUsedStep: resolved.lastUsedStep ?? null,
+      recoveryHashes: Array.isArray(resolved.recoveryHashes) ? resolved.recoveryHashes : [],
+    };
+  }
+
+  return {
+    enabled: false,
+    source: 'none' as const,
+    secret: '',
+    issuer: resolved?.issuer || 'Limuru Dairy cPanel',
+    requireDispatcher: Boolean(saved.totp?.requireDispatcher),
+    lastUsedStep: null,
+    recoveryHashes: [],
+  };
+}
+
+function extractAdminActor(
+  req: Request
+): { actor: string; userKey: string; method: 'email' | 'passcode'; role: AdminRole } | null {
   const adminToken = req.get('x-admin-token');
   if (adminToken) {
     const verified = verifySignedAdminSessionToken(adminToken);
     if (verified) {
-      return { actor: verified.actor, method: 'passcode' };
+      return {
+        actor: verified.actor,
+        userKey: verified.userKey,
+        method: 'passcode',
+        role: verified.role,
+      };
     }
   }
 
   const user = extractAuthenticatedUser(req);
   if (user && user.verified && getConfiguredAdminEmails().has(user.email.toLowerCase())) {
-    return { actor: user.email, method: 'email' };
+    const userKey = normalizeTotpUserKey(user.email);
+    if (!isCmdTotpActiveForUserSync(userKey, true)) {
+      return { actor: user.email, userKey, method: 'email', role: 'owner' };
+    }
   }
 
   return null;
@@ -2160,23 +2542,55 @@ function extractAdminActor(req: Request): { actor: string; method: 'email' | 'pa
 app.get('/api/admin/status', enforceRateLimit(lookupLimiter), async (req, res) => {
   const adminActor = extractAdminActor(req);
   if (adminActor) {
+    const userTotp = await resolveTotpForUser(
+      adminActor.userKey,
+      isPrimaryOwnerUserKey(adminActor.userKey)
+    );
     return res.json({
       authenticated: true,
       actor: adminActor.actor,
+      userKey: adminActor.userKey,
+      role: adminActor.role,
       mode: adminActor.method,
       needsSetup: false,
+      totpEnabled: userTotp.enabled,
     });
   }
+
+  const user = extractAuthenticatedUser(req);
+  if (user && user.verified && getConfiguredAdminEmails().has(user.email.toLowerCase())) {
+    const userKey = normalizeTotpUserKey(user.email);
+    const emailTotp = await resolveTotpForUser(userKey, true);
+    if (emailTotp.enabled) {
+      return res.json({
+        authenticated: false,
+        needsSetup: false,
+        totpEnabled: true,
+        requiresTotp: true,
+        pendingActor: user.email,
+        userKey,
+        challengeToken: createTotpChallengeToken({
+          actor: user.email,
+          userKey,
+          role: 'owner',
+          method: 'email',
+        }),
+      });
+    }
+  }
+
   const store = await readStore();
   const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
   const needsSetup = !hasEnvPasscode && !store.adminCredentialHash;
+  const ownerTotp = await resolveTotpForUser('owner-admin', true);
   return res.json({
     authenticated: false,
     needsSetup,
+    totpEnabled: ownerTotp.enabled,
   });
 });
 
-// One-time first-run admin passcode setup (active ONLY when ADMIN_PASSCODE env is unset and no hash exists yet)
+// One-time first-run Owner Admin passcode setup (active ONLY when ADMIN_PASSCODE env is unset and no hash exists yet)
 app.post(
   '/api/admin/claim',
   enforceRateLimit(adminLoginLimiter),
@@ -2210,12 +2624,20 @@ app.post(
       });
     }
 
-    const token = createSignedAdminSessionToken('dispatch-staff');
-    return res.json({ ok: true, adminToken: token, actor: 'dispatch-staff' });
+    const totp = await resolveTotpForUser('owner-admin', true);
+    const token = createSignedAdminSessionToken('owner-admin', Date.now(), 'owner', 'owner-admin');
+    return res.json({
+      ok: true,
+      adminToken: token,
+      actor: 'owner-admin',
+      userKey: 'owner-admin',
+      role: 'owner',
+      totpEnabled: totp.enabled,
+    });
   }
 );
 
-// Verify staff admin passcode against ADMIN_PASSCODE env (takes precedence) or claimed scrypt hash
+// Verify Owner Admin, Order Tracker, Salesperson, or Dispatch Staff credentials (with independent per-user TOTP 2FA)
 app.post(
   '/api/admin/login',
   enforceRateLimit(adminLoginLimiter),
@@ -2224,36 +2646,966 @@ app.post(
     if (!verifyMutationOrigin(req)) {
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
-    const rawPasscode = sanitizeTextInput((req.body as { passcode?: unknown })?.passcode, 128);
+    const body = req.body as { passcode?: unknown; username?: unknown };
+    const rawPasscode = sanitizeTextInput(body?.passcode, 128);
+    const rawUsername = sanitizeTextInput(body?.username, 120);
     if (!rawPasscode) {
-      return res.status(400).json({ error: 'Enter the staff dispatch passcode.' });
-    }
-
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    if (envPasscode) {
-      if (!timingSafeEqualAscii(rawPasscode, envPasscode)) {
-        await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
-        return res.status(401).json({ error: 'Incorrect staff passcode.' });
-      }
-      const token = createSignedAdminSessionToken('dispatch-staff');
-      return res.json({ ok: true, adminToken: token, actor: 'dispatch-staff' });
+      return res.status(400).json({ error: 'Enter your staff passcode.' });
     }
 
     const store = await readStore();
-    if (!store.adminCredentialHash) {
+    const envOwnerPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const envDispatcherPasscode = process.env.DISPATCHER_PASSCODE?.trim();
+
+    const checkOwnerPasscode = (): boolean => {
+      if (envOwnerPasscode) {
+        return timingSafeEqualAscii(rawPasscode, envOwnerPasscode);
+      }
+      if (store.adminCredentialHash) {
+        return verifyAdminPasscodeHash(rawPasscode, store.adminCredentialHash);
+      }
+      return false;
+    };
+
+    const checkSharedDispatcherPasscode = (): boolean => {
+      if (envDispatcherPasscode && timingSafeEqualAscii(rawPasscode, envDispatcherPasscode)) {
+        return true;
+      }
+      if (
+        store.dispatcherCredentialHash &&
+        verifyAdminPasscodeHash(rawPasscode, store.dispatcherCredentialHash)
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    const issueOrChallengeForUser = async (params: {
+      role: AdminRole;
+      actor: string;
+      userKey: string;
+      allowLegacyOwnerFallback: boolean;
+      requireTotpSetup: boolean;
+    }) => {
+      const userTotp = await resolveTotpForUser(params.userKey, params.allowLegacyOwnerFallback);
+      const ownerLegacyTotp =
+        params.userKey === 'dispatch-staff'
+          ? await resolveTotpForUser('owner-admin', true)
+          : null;
+      const mustVerifyTotp =
+        userTotp.enabled ||
+        Boolean(params.userKey === 'dispatch-staff' && ownerLegacyTotp?.enabled && ownerLegacyTotp.requireDispatcher);
+
+      if (mustVerifyTotp) {
+        const challengeUserKey =
+          !userTotp.enabled && params.userKey === 'dispatch-staff' && ownerLegacyTotp?.enabled
+            ? 'owner-admin'
+            : params.userKey;
+        return res.json({
+          ok: true,
+          requiresTotp: true,
+          actor: params.actor,
+          userKey: challengeUserKey,
+          role: params.role,
+          challengeToken: createTotpChallengeToken({
+            actor: params.actor,
+            userKey: challengeUserKey,
+            role: params.role,
+            method: 'passcode',
+          }),
+        });
+      }
+
+      const token = createSignedAdminSessionToken(
+        params.actor,
+        Date.now(),
+        params.role,
+        params.userKey
+      );
+      return res.json({
+        ok: true,
+        adminToken: token,
+        actor: params.actor,
+        userKey: params.userKey,
+        role: params.role,
+        totpEnabled: false,
+        requiresTotpSetup: params.requireTotpSetup,
+      });
+    };
+
+    // 1. Named user login (assigned Order Trackers, Salespeople, Dispatchers, or Owner admins)
+    if (rawUsername) {
+      const cleanUser = normalizeCpanelUsername(rawUsername);
+      const lowerRaw = rawUsername.toLowerCase();
+      const matched = (store.cpanelUsers ?? []).find(
+        (u) =>
+          (cleanUser && u.username === cleanUser) ||
+          (u.email && u.email.toLowerCase() === lowerRaw)
+      );
+
+      if (matched) {
+        if (!matched.active) {
+          await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+          return res.status(403).json({
+            error: 'This user account has been paused by the Owner Admin.',
+          });
+        }
+        if (!verifyAdminPasscodeHash(rawPasscode, matched.passcodeHash)) {
+          await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+          return res.status(401).json({ error: 'Incorrect username or passcode.' });
+        }
+        await updateStore((s) => {
+          const target = (s.cpanelUsers ?? []).find((u) => u.id === matched.id);
+          if (target) {
+            target.lastLoginAt = new Date().toISOString();
+            appendAudit(
+              s,
+              matched.name,
+              'user_login',
+              matched.username,
+              `${matched.role} user signed in.`
+            );
+          }
+        });
+        return await issueOrChallengeForUser({
+          role: matched.role,
+          actor: matched.name,
+          userKey: matched.id,
+          allowLegacyOwnerFallback: false,
+          requireTotpSetup: matched.requireTotp,
+        });
+      }
+
+      if (
+        (cleanUser === 'owner-admin' || cleanUser === 'owner' || getConfiguredAdminEmails().has(lowerRaw)) &&
+        checkOwnerPasscode()
+      ) {
+        const ownerKey = getConfiguredAdminEmails().has(lowerRaw) ? lowerRaw : 'owner-admin';
+        return await issueOrChallengeForUser({
+          role: 'owner',
+          actor: ownerKey,
+          userKey: ownerKey,
+          allowLegacyOwnerFallback: true,
+          requireTotpSetup: true,
+        });
+      }
+
+      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+      return res.status(401).json({ error: 'Incorrect username or passcode.' });
+    }
+
+    // 2. Passcode-only login (Primary Owner Admin or Legacy Shared Dispatch Staff passcode)
+    if (checkOwnerPasscode()) {
+      return await issueOrChallengeForUser({
+        role: 'owner',
+        actor: 'owner-admin',
+        userKey: 'owner-admin',
+        allowLegacyOwnerFallback: true,
+        requireTotpSetup: true,
+      });
+    }
+
+    if (checkSharedDispatcherPasscode()) {
+      return await issueOrChallengeForUser({
+        role: 'dispatcher',
+        actor: 'dispatch-staff',
+        userKey: 'dispatch-staff',
+        allowLegacyOwnerFallback: false,
+        requireTotpSetup: false,
+      });
+    }
+
+    if (!envOwnerPasscode && !store.adminCredentialHash) {
       return res.status(409).json({
         error: 'Admin passcode has not been initialized yet. Complete first-run setup first.',
       });
     }
-    if (!verifyAdminPasscodeHash(rawPasscode, store.adminCredentialHash)) {
-      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
-      return res.status(401).json({ error: 'Incorrect staff passcode.' });
-    }
 
-    const token = createSignedAdminSessionToken('dispatch-staff');
-    return res.json({ ok: true, adminToken: token, actor: 'dispatch-staff' });
+    await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+    return res.status(401).json({ error: 'Incorrect passcode.' });
   }
 );
+
+// Verify Firebase Google ID token for Owner Admin OR assigned staff email & enforce per-user Google Authenticator 2FA
+app.post(
+  '/api/admin/google-auth',
+  enforceRateLimit(adminLoginLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const rawIdToken =
+      typeof (req.body as { idToken?: unknown })?.idToken === 'string'
+        ? (req.body as { idToken: string }).idToken.trim()
+        : '';
+    if (!rawIdToken) {
+      return res.status(400).json({ error: 'Missing Google sign-in token.' });
+    }
+
+    let verified;
+    try {
+      verified = await verifyFirebaseGoogleIdToken(rawIdToken, PROJECT_ROOT);
+    } catch {
+      return res.status(503).json({
+        error: 'Unable to contact Google authentication certificates right now.',
+      });
+    }
+    if (!verified || !verified.emailVerified) {
+      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+      return res.status(401).json({
+        error: 'Google sign-in token is invalid or expired. Please sign in again.',
+      });
+    }
+
+    const store = await readStore();
+    const emailLower = verified.email.toLowerCase();
+    const isAllowlistedOwner = getConfiguredAdminEmails().has(emailLower);
+    const assignedUser = (store.cpanelUsers ?? []).find(
+      (u) => u.active && u.email && u.email.toLowerCase() === emailLower
+    );
+
+    if (!isAllowlistedOwner && !assignedUser) {
+      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+      return res.status(403).json({
+        error: `${verified.email} is not assigned in cPanel Users & 2FA.`,
+      });
+    }
+
+    const role: AdminRole = isAllowlistedOwner ? 'owner' : assignedUser!.role;
+    const userKey = isAllowlistedOwner ? emailLower : assignedUser!.id;
+    const actor = isAllowlistedOwner ? verified.email : assignedUser!.name;
+    const allowLegacy = isAllowlistedOwner;
+    const requireTotpSetup = isAllowlistedOwner ? true : assignedUser!.requireTotp;
+
+    const user = {
+      email: verified.email,
+      displayName: verified.name || deriveDisplayNameFromEmail(verified.email),
+      signedInAt: new Date().toISOString(),
+      verified: true,
+    };
+    const sessionToken = createSignedEmailSessionToken(user);
+    const cookieAttrs = buildCookieAttributes(req, 7 * 24 * 60 * 60);
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}; ${cookieAttrs}`
+    );
+
+    const totp = await resolveTotpForUser(userKey, allowLegacy);
+    if (totp.enabled) {
+      return res.json({
+        ok: true,
+        requiresTotp: true,
+        actor,
+        userKey,
+        role,
+        challengeToken: createTotpChallengeToken({
+          actor,
+          userKey,
+          role,
+          method: 'email',
+        }),
+        user,
+        sessionToken,
+      });
+    }
+
+    if (assignedUser) {
+      await updateStore((s) => {
+        const target = (s.cpanelUsers ?? []).find((u) => u.id === assignedUser.id);
+        if (target) target.lastLoginAt = new Date().toISOString();
+      });
+    }
+
+    const adminToken = createSignedAdminSessionToken(actor, Date.now(), role, userKey);
+    return res.json({
+      ok: true,
+      adminToken,
+      actor,
+      userKey,
+      role,
+      totpEnabled: false,
+      requiresTotpSetup: requireTotpSetup,
+      user,
+      sessionToken,
+    });
+  }
+);
+
+// Step 2 of Google Authenticator 2FA unlock (strictly scoped to the challenged user's own secret)
+app.post(
+  '/api/admin/login/verify-totp',
+  enforceRateLimit(adminLoginLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const body = req.body as {
+      challengeToken?: unknown;
+      code?: unknown;
+      recoveryCode?: unknown;
+    };
+    const challenge = verifyTotpChallengeToken(body.challengeToken);
+    if (!challenge) {
+      return res.status(401).json({
+        error: 'Verification challenge expired. Please enter your passcode again.',
+      });
+    }
+
+    const userKey = normalizeTotpUserKey(challenge.userKey || challenge.actor);
+    const allowLegacy = isPrimaryOwnerUserKey(userKey);
+    const totp = await resolveTotpForUser(userKey, allowLegacy);
+    if (!totp.enabled || !totp.secret) {
+      return res.status(400).json({ error: 'Google Authenticator 2FA is not enabled for this user.' });
+    }
+
+    const rawCode = sanitizeTextInput(body.code, 16).replace(/\s+/g, '');
+    const rawRecovery = sanitizeTextInput(body.recoveryCode, 24);
+
+    if (rawRecovery) {
+      const saved = await getSavedIntegrations(true);
+      const userRec = resolveUserTotpRecord(saved, userKey, allowLegacy);
+      const consumed = verifyAndConsumeRecoveryCode(
+        rawRecovery,
+        userRec?.recoveryHashes ?? []
+      );
+      if (!consumed.matched) {
+        await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+        return res.status(401).json({ error: 'Invalid recovery backup code.' });
+      }
+      if (!saved.totpUsers) saved.totpUsers = {};
+      if (saved.totpUsers[userKey]) {
+        saved.totpUsers[userKey].recoveryHashes = consumed.remainingHashes;
+      } else if (allowLegacy && saved.totp) {
+        saved.totp.recoveryHashes = consumed.remainingHashes;
+      }
+      await writeEncryptedIntegrations(DATA_DIR, saved);
+      invalidateIntegrationsCache();
+      await updateStore((store) => {
+        appendAudit(
+          store,
+          challenge.actor,
+          'totp_recovery_login',
+          userKey,
+          `Unlocked cPanel (${challenge.role}) using a single-use backup recovery code (${consumed.remainingHashes.length} remaining).`
+        );
+      });
+      const adminToken = createSignedAdminSessionToken(
+        challenge.actor,
+        Date.now(),
+        challenge.role,
+        userKey
+      );
+      return res.json({
+        ok: true,
+        adminToken,
+        actor: challenge.actor,
+        userKey,
+        role: challenge.role,
+        usedRecoveryCode: true,
+        remainingRecoveryCodes: consumed.remainingHashes.length,
+      });
+    }
+
+    const verifyRes = verifyTotpCode(totp.secret, rawCode, {
+      lastUsedStep: totp.lastUsedStep,
+      windowSteps: 1,
+    });
+    if (!verifyRes.valid || verifyRes.matchedStep === null) {
+      await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
+      return res.status(401).json({
+        error: verifyRes.replayed
+          ? 'That 6-digit code was already used. Wait for the next code in Google Authenticator.'
+          : 'Incorrect 6-digit Google Authenticator code.',
+      });
+    }
+
+    const saved = await getSavedIntegrations(true);
+    if (!saved.totpUsers) saved.totpUsers = {};
+    if (saved.totpUsers[userKey]) {
+      saved.totpUsers[userKey].lastUsedStep = verifyRes.matchedStep;
+    } else if (allowLegacy && saved.totp) {
+      saved.totp.lastUsedStep = verifyRes.matchedStep;
+    }
+    await writeEncryptedIntegrations(DATA_DIR, saved);
+    invalidateIntegrationsCache();
+
+    const adminToken = createSignedAdminSessionToken(
+      challenge.actor,
+      Date.now(),
+      challenge.role,
+      userKey
+    );
+    return res.json({
+      ok: true,
+      adminToken,
+      actor: challenge.actor,
+      userKey,
+      role: challenge.role,
+    });
+  }
+);
+
+// Per-User Independent Google Authenticator (TOTP 2FA) Status, Setup, Verify & Disable
+app.get('/api/admin/totp/me', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor) {
+    return res.status(403).json({ error: 'Authentication required.' });
+  }
+  const saved = await getSavedIntegrations(true);
+  const allowLegacy = isPrimaryOwnerUserKey(adminActor.userKey);
+  return res.json({
+    ok: true,
+    userKey: adminActor.userKey,
+    actor: adminActor.actor,
+    role: adminActor.role,
+    totp: maskUserTotpStatus(saved, adminActor.userKey, allowLegacy, process.env),
+  });
+});
+
+app.post(
+  '/api/admin/totp/setup',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Sign in to cPanel first to enroll Google Authenticator.' });
+    }
+    const userKey = normalizeTotpUserKey(adminActor.userKey);
+    const allowLegacy = isPrimaryOwnerUserKey(userKey);
+    if (allowLegacy && process.env.CMD_TOTP_SECRET?.trim()) {
+      return res.status(400).json({
+        error: 'CMD_TOTP_SECRET is managed via server environment variables.',
+      });
+    }
+
+    const issuer =
+      sanitizeTextInput(
+        (req.body as { issuer?: unknown })?.issuer ||
+          process.env.CMD_TOTP_ISSUER ||
+          'Limuru Dairy cPanel',
+        60
+      ) || 'Limuru Dairy cPanel';
+    const secretBase32 = generateTotpSecretBase32();
+    const saved = await getSavedIntegrations(true);
+    if (!saved.totpUsers) saved.totpUsers = {};
+
+    const existingRec = saved.totpUsers[userKey] ?? createEmptyUserTotpRecord(issuer);
+    saved.totpUsers[userKey] = {
+      ...existingRec,
+      pendingSecret: secretBase32,
+      issuer,
+    };
+    if (userKey === 'owner-admin') {
+      const legacy = saved.totp ?? { ...createEmptyUserTotpRecord(issuer), requireDispatcher: false };
+      saved.totp = { ...legacy, pendingSecret: secretBase32, issuer };
+    }
+    saved.updatedAt = new Date().toISOString();
+    saved.updatedBy = adminActor.actor;
+    await writeEncryptedIntegrations(DATA_DIR, saved);
+    invalidateIntegrationsCache();
+
+    const accountLabel = `${adminActor.actor || userKey} (${adminActor.role})`;
+    const otpAuthUri = buildOtpAuthUri({
+      secretBase32,
+      accountName: accountLabel,
+      issuer,
+    });
+    const qrDataUrl = await QRCode.toDataURL(otpAuthUri, {
+      width: 240,
+      margin: 1,
+      color: { dark: '#0d2433', light: '#ffffff' },
+    });
+
+    return res.json({
+      ok: true,
+      qrDataUrl,
+      otpAuthUri,
+      manualKey: secretBase32,
+      issuer,
+      accountName: accountLabel,
+      userKey,
+      serverEpochMs: Date.now(),
+    });
+  }
+);
+
+app.post(
+  '/api/admin/totp/verify-setup',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Authentication required.' });
+    }
+
+    const userKey = normalizeTotpUserKey(adminActor.userKey);
+    const allowLegacy = isPrimaryOwnerUserKey(userKey);
+    const body = req.body as { code?: unknown; requireDispatcher?: unknown };
+    const saved = await getSavedIntegrations(true);
+    const userRec = saved.totpUsers?.[userKey];
+    const pendingSecret =
+      userRec?.pendingSecret?.trim() ||
+      (userKey === 'owner-admin' ? saved.totp?.pendingSecret?.trim() : '') ||
+      '';
+    if (!pendingSecret) {
+      return res.status(400).json({
+        error: 'Start Google Authenticator setup first to generate your personal QR key.',
+      });
+    }
+
+    const verification = verifyTotpCode(pendingSecret, body.code, { windowSteps: 1 });
+    if (!verification.valid || verification.matchedStep === null) {
+      return res.status(400).json({
+        error: 'The 6-digit code did not match your Authenticator app. Check device time & retry.',
+      });
+    }
+
+    const recoveryCodes = generateRecoveryCodes(8);
+    const recoveryHashes = recoveryCodes.map(hashRecoveryCode);
+    const nextRecord: StoredTotpVaultConfig = {
+      enabled: true,
+      secret: pendingSecret,
+      pendingSecret: '',
+      issuer: userRec?.issuer || 'Limuru Dairy cPanel',
+      requireDispatcher:
+        adminActor.role === 'owner'
+          ? Boolean(body.requireDispatcher)
+          : Boolean(saved.totp?.requireDispatcher),
+      lastUsedStep: verification.matchedStep,
+      recoveryHashes,
+      enabledAt: new Date().toISOString(),
+    };
+
+    if (!saved.totpUsers) saved.totpUsers = {};
+    saved.totpUsers[userKey] = nextRecord;
+    if (userKey === 'owner-admin') {
+      saved.totp = { ...nextRecord, requireDispatcher: Boolean(body.requireDispatcher) };
+      cachedVaultTotpEnabled = true;
+    }
+    saved.updatedAt = new Date().toISOString();
+    saved.updatedBy = adminActor.actor;
+    await writeEncryptedIntegrations(DATA_DIR, saved);
+    invalidateIntegrationsCache();
+    cachedVaultTotpUserKeys.add(userKey);
+
+    await updateStore((store) => {
+      appendAudit(
+        store,
+        adminActor.actor,
+        'enable_totp_2fa',
+        userKey,
+        `Enabled personal Google Authenticator 2FA for ${adminActor.actor} (${adminActor.role}).`
+      );
+    });
+
+    return res.json({
+      ok: true,
+      recoveryCodes,
+      totp: maskUserTotpStatus(saved, userKey, allowLegacy, process.env),
+    });
+  }
+);
+
+app.post(
+  '/api/admin/totp/disable',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor) {
+      return res.status(403).json({ error: 'Authentication required.' });
+    }
+    const userKey = normalizeTotpUserKey(adminActor.userKey);
+    const allowLegacy = isPrimaryOwnerUserKey(userKey);
+    if (allowLegacy && process.env.CMD_TOTP_SECRET?.trim()) {
+      return res.status(400).json({
+        error: 'CMD_TOTP_SECRET is locked in your server environment configuration.',
+      });
+    }
+
+    const saved = await getSavedIntegrations(true);
+    const totp = await resolveTotpForUser(userKey, allowLegacy);
+    if (!totp.enabled || !totp.secret) {
+      return res.status(400).json({ error: 'Google Authenticator is not currently enabled on your account.' });
+    }
+
+    const rawCode = sanitizeTextInput((req.body as { code?: unknown })?.code, 24);
+    const totpCheck = verifyTotpCode(totp.secret, rawCode, {
+      lastUsedStep: totp.lastUsedStep,
+      windowSteps: 1,
+    });
+    const recoveryCheck = totpCheck.valid
+      ? { matched: false }
+      : verifyAndConsumeRecoveryCode(rawCode, totp.recoveryHashes);
+
+    if (!totpCheck.valid && !recoveryCheck.matched) {
+      return res.status(401).json({
+        error: 'Enter a valid 6-digit Authenticator code or recovery code to disable your 2FA.',
+      });
+    }
+
+    if (!saved.totpUsers) saved.totpUsers = {};
+    saved.totpUsers[userKey] = createEmptyUserTotpRecord(totp.issuer || 'Limuru Dairy cPanel');
+    if (userKey === 'owner-admin' && saved.totp) {
+      saved.totp = {
+        ...createEmptyUserTotpRecord(saved.totp.issuer || 'Limuru Dairy cPanel'),
+        requireDispatcher: false,
+      };
+      cachedVaultTotpEnabled = false;
+    }
+    saved.updatedAt = new Date().toISOString();
+    saved.updatedBy = adminActor.actor;
+    await writeEncryptedIntegrations(DATA_DIR, saved);
+    invalidateIntegrationsCache();
+    cachedVaultTotpUserKeys.delete(userKey);
+
+    await updateStore((store) => {
+      appendAudit(
+        store,
+        adminActor.actor,
+        'disable_totp_2fa',
+        userKey,
+        `Disabled personal Google Authenticator 2FA for ${adminActor.actor}.`
+      );
+    });
+
+    return res.json({
+      ok: true,
+      totp: maskUserTotpStatus(saved, userKey, allowLegacy, process.env),
+    });
+  }
+);
+
+app.patch(
+  '/api/admin/totp/settings',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required.' });
+    }
+
+    const body = req.body as { requireDispatcher?: unknown };
+    const saved = await getSavedIntegrations(true);
+    if (saved.totp) {
+      saved.totp.requireDispatcher = Boolean(body.requireDispatcher);
+      saved.updatedAt = new Date().toISOString();
+      saved.updatedBy = adminActor.actor;
+      await writeEncryptedIntegrations(DATA_DIR, saved);
+      invalidateIntegrationsCache();
+    }
+
+    await updateStore((store) => {
+      appendAudit(
+        store,
+        adminActor.actor,
+        'update_totp_policy',
+        'cmd-2fa',
+        `Set shared Dispatch Staff 2FA requirement to ${Boolean(body.requireDispatcher)}.`
+      );
+    });
+
+    return res.json({
+      ok: true,
+      totp: maskUserTotpStatus(saved, adminActor.userKey, isPrimaryOwnerUserKey(adminActor.userKey), process.env),
+    });
+  }
+);
+
+// Owner Admin User Management: Assign Order Trackers, Salespeople (WhatsApp Delivery), & Dispatchers
+app.get('/api/admin/users', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor || adminActor.role !== 'owner') {
+    return res.status(403).json({ error: 'Owner Admin permission required.' });
+  }
+  const [store, saved] = await Promise.all([readStore(), getSavedIntegrations(true)]);
+  const users = (store.cpanelUsers ?? []).map((u) => toPublicCpanelUser(u, saved));
+  return res.json({ ok: true, users });
+});
+
+app.post(
+  '/api/admin/users',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to add users.' });
+    }
+    const body = req.body as {
+      name?: unknown;
+      username?: unknown;
+      email?: unknown;
+      phone?: unknown;
+      role?: unknown;
+      passcode?: unknown;
+      requireTotp?: unknown;
+    };
+    const name = sanitizeTextInput(body.name, 80);
+    const username = normalizeCpanelUsername(body.username);
+    const phone = normalizeKenyanPhone(body.phone);
+    const rawEmail = sanitizeTextInput(body.email, 120);
+    const cleanEmail = rawEmail ? sanitizeAndValidateEmail(rawEmail) : null;
+    const rawRole = body.role;
+    const passcode = sanitizeTextInput(body.passcode, 128);
+    const requireTotp = body.requireTotp === false ? false : true;
+
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Enter the staff member full name.' });
+    }
+    if (!username || username.length < 3 || username === 'owner' || username === 'owner-admin') {
+      return res.status(400).json({ error: 'Choose a username of 3-40 characters (letters, numbers, dots, dashes).' });
+    }
+    if (!phone) {
+      return res.status(400).json({ error: 'Enter a valid Kenyan WhatsApp phone number (e.g. 07XX XXX XXX).' });
+    }
+    if (rawEmail && !cleanEmail) {
+      return res.status(400).json({ error: 'Enter a valid email address or leave email blank.' });
+    }
+    if (
+      rawRole !== 'owner' &&
+      rawRole !== 'tracker' &&
+      rawRole !== 'sales' &&
+      rawRole !== 'dispatcher'
+    ) {
+      return res.status(400).json({ error: 'Select a valid role (Order Tracker, Salesperson, Dispatcher, or Owner).' });
+    }
+    if (passcode.length < 8) {
+      return res.status(400).json({ error: 'User passcode must be at least 8 characters.' });
+    }
+
+    const created = await updateStore((store) => {
+      const list = store.cpanelUsers ?? [];
+      if (list.some((u) => u.username === username)) {
+        return { error: `Username "${username}" already exists.` as const };
+      }
+      if (cleanEmail && list.some((u) => u.email?.toLowerCase() === cleanEmail.toLowerCase())) {
+        return { error: `Email "${cleanEmail}" is already assigned to another user.` as const };
+      }
+      const userRec: StoredCpanelUserRecord = {
+        id: `usr-${crypto.randomUUID().slice(0, 12)}`,
+        name,
+        username,
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        phone,
+        role: rawRole,
+        active: true,
+        requireTotp,
+        passcodeHash: hashAdminPasscode(passcode),
+        createdAt: new Date().toISOString(),
+        createdBy: adminActor.actor,
+      };
+      list.unshift(userRec);
+      store.cpanelUsers = list.slice(0, 150);
+      appendAudit(
+        store,
+        adminActor.actor,
+        'create_cpanel_user',
+        userRec.username,
+        `Created ${userRec.role} account "${userRec.name}" (@${userRec.username}).`
+      );
+      return { userRec };
+    });
+
+    if ('error' in created) {
+      return res.status(409).json({ error: created.error });
+    }
+
+    const saved = await getSavedIntegrations(true);
+    return res.status(201).json({
+      ok: true,
+      user: toPublicCpanelUser(created.userRec, saved),
+    });
+  }
+);
+
+app.patch(
+  '/api/admin/users/:userId',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to edit users.' });
+    }
+    const userId = sanitizeTextInput(req.params.userId, 64);
+    const body = req.body as {
+      name?: unknown;
+      phone?: unknown;
+      email?: unknown;
+      role?: unknown;
+      active?: unknown;
+      requireTotp?: unknown;
+      passcode?: unknown;
+      resetTotp?: unknown;
+    };
+
+    if (body.passcode !== undefined) {
+      const nextPass = sanitizeTextInput(body.passcode, 128);
+      if (nextPass.length < 8) {
+        return res.status(400).json({ error: 'New passcode must be at least 8 characters.' });
+      }
+    }
+
+    const updated = await updateStore((store) => {
+      const list = store.cpanelUsers ?? [];
+      const target = list.find((u) => u.id === userId);
+      if (!target) return { error: 'User not found.' as const, status: 404 as const };
+
+      if (typeof body.name === 'string' && sanitizeTextInput(body.name, 80).length >= 2) {
+        target.name = sanitizeTextInput(body.name, 80);
+      }
+      if (body.phone !== undefined) {
+        const nextPhone = normalizeKenyanPhone(body.phone);
+        if (!nextPhone) {
+          return { error: 'Provide a valid Kenyan phone number.' as const, status: 400 as const };
+        }
+        target.phone = nextPhone;
+      }
+      if (body.email !== undefined) {
+        const rawEmail = sanitizeTextInput(body.email, 120);
+        if (!rawEmail) {
+          delete target.email;
+        } else {
+          const validEmail = sanitizeAndValidateEmail(rawEmail);
+          if (!validEmail) {
+            return { error: 'Provide a valid email address.' as const, status: 400 as const };
+          }
+          if (list.some((u) => u.id !== userId && u.email?.toLowerCase() === validEmail.toLowerCase())) {
+            return { error: `Email "${validEmail}" is already assigned to another user.` as const, status: 409 as const };
+          }
+          target.email = validEmail;
+        }
+      }
+      if (
+        body.role === 'owner' ||
+        body.role === 'tracker' ||
+        body.role === 'sales' ||
+        body.role === 'dispatcher'
+      ) {
+        target.role = body.role;
+      }
+      if (typeof body.active === 'boolean') {
+        target.active = body.active;
+      }
+      if (typeof body.requireTotp === 'boolean') {
+        target.requireTotp = body.requireTotp;
+      }
+      if (typeof body.passcode === 'string' && sanitizeTextInput(body.passcode, 128).length >= 8) {
+        target.passcodeHash = hashAdminPasscode(sanitizeTextInput(body.passcode, 128));
+      }
+      appendAudit(
+        store,
+        adminActor.actor,
+        body.resetTotp ? 'reset_user_totp' : 'update_cpanel_user',
+        target.username,
+        body.resetTotp
+          ? `Reset Google Authenticator 2FA secret for @${target.username}.`
+          : `Updated @${target.username} (${target.role}, ${target.active ? 'active' : 'paused'}).`
+      );
+      return { status: 200 as const, target };
+    });
+
+    if ('error' in updated) {
+      return res.status(updated.status).json({ error: updated.error });
+    }
+
+    if (body.resetTotp === true) {
+      const saved = await getSavedIntegrations(true);
+      if (saved.totpUsers && saved.totpUsers[userId]) {
+        delete saved.totpUsers[userId];
+        saved.updatedAt = new Date().toISOString();
+        saved.updatedBy = adminActor.actor;
+        await writeEncryptedIntegrations(DATA_DIR, saved);
+        invalidateIntegrationsCache();
+        cachedVaultTotpUserKeys.delete(normalizeTotpUserKey(userId));
+      }
+    }
+
+    const saved = await getSavedIntegrations(true);
+    return res.json({
+      ok: true,
+      user: toPublicCpanelUser(updated.target, saved),
+    });
+  }
+);
+
+app.delete(
+  '/api/admin/users/:userId',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to remove users.' });
+    }
+    const userId = sanitizeTextInput(req.params.userId, 64);
+    const removed = await updateStore((store) => {
+      const list = store.cpanelUsers ?? [];
+      const idx = list.findIndex((u) => u.id === userId);
+      if (idx === -1) return null;
+      const [rem] = list.splice(idx, 1);
+      store.cpanelUsers = list;
+      appendAudit(
+        store,
+        adminActor.actor,
+        'delete_cpanel_user',
+        rem.username,
+        `Removed cPanel user "${rem.name}" (@${rem.username}).`
+      );
+      return rem;
+    });
+    if (!removed) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    const saved = await getSavedIntegrations(true);
+    if (saved.totpUsers?.[userId]) {
+      delete saved.totpUsers[userId];
+      await writeEncryptedIntegrations(DATA_DIR, saved);
+      invalidateIntegrationsCache();
+      cachedVaultTotpUserKeys.delete(normalizeTotpUserKey(userId));
+    }
+    return res.json({ ok: true, userId });
+  }
+);
+
+// Salespeople Roster for Order Assignment (Owner, Order Tracker, Dispatcher)
+app.get('/api/admin/sales-roster', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor || adminActor.role === 'sales') {
+    return res.status(403).json({ error: 'Order Tracker or Admin permission required.' });
+  }
+  const store = await readStore();
+  const salesRoster = (store.cpanelUsers ?? [])
+    .filter((u) => u.active && u.role === 'sales')
+    .map(toSalesRosterMember);
+  return res.json({ ok: true, salesRoster });
+});
 
 app.get('/api/admin/overview', enforceRateLimit(lookupLimiter), async (req, res) => {
   const adminActor = extractAdminActor(req);
@@ -2262,17 +3614,132 @@ app.get('/api/admin/overview', enforceRateLimit(lookupLimiter), async (req, res)
   }
   try {
     const store = await readStore();
+    if (adminActor.role === 'sales') {
+      const myOrders = store.orders
+        .filter((o) => o.assignedSalesUserId === adminActor.userKey)
+        .slice(0, 100)
+        .map(toPublicOrderReceipt);
+      return res.json({
+        orders: myOrders,
+        quotes: [],
+        farmerRequests: [],
+        inquiries: [],
+        newsletterCount: 0,
+        salesRoster: [],
+      });
+    }
+
+    const salesRoster = (store.cpanelUsers ?? [])
+      .filter((u) => u.active && u.role === 'sales')
+      .map(toSalesRosterMember);
+
     return res.json({
-      orders: store.orders.slice(0, 100).map(toPublicOrderReceipt),
+      orders: store.orders.slice(0, 200).map(toPublicOrderReceipt),
       quotes: store.quotes.slice(0, 100).map(toPublicQuoteReceipt),
       farmerRequests: store.farmerRequests.slice(0, 100),
       inquiries: store.inquiries.slice(0, 100),
       newsletterCount: store.newsletter.length,
+      salesRoster,
     });
   } catch {
     return res.status(500).json({ error: 'Unable to load dispatch overview.' });
   }
 });
+
+// Assign Order to a Salesperson for WhatsApp Delivery (Owner, Order Tracker, Dispatcher)
+app.patch(
+  '/api/admin/orders/:orderNumber/assign',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role === 'sales') {
+      return res.status(403).json({ error: 'Only Owner Admin, Order Trackers, or Dispatchers can assign orders.' });
+    }
+    const orderNumber = String(req.params.orderNumber || '').trim().toUpperCase();
+    if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
+      return res.status(400).json({ error: 'Invalid order reference format.' });
+    }
+
+    const body = req.body as { salesUserId?: unknown; trackingNotes?: unknown };
+    const rawSalesId =
+      typeof body.salesUserId === 'string' ? sanitizeTextInput(body.salesUserId, 64) : '';
+    const hasNotes = body.trackingNotes !== undefined;
+    const trackingNotes = hasNotes ? sanitizeTextInput(body.trackingNotes, 240) : undefined;
+
+    const result = await updateStore((store) => {
+      const target = store.orders.find((o) => o.orderNumber === orderNumber);
+      if (!target) {
+        return { error: 'Order not found.' as const, status: 404 as const };
+      }
+
+      let assignedUser: StoredCpanelUserRecord | undefined;
+      if (rawSalesId) {
+        assignedUser = (store.cpanelUsers ?? []).find(
+          (u) => u.id === rawSalesId && u.active && u.role === 'sales'
+        );
+        if (!assignedUser) {
+          return {
+            error: 'Selected salesperson was not found or is currently paused.' as const,
+            status: 404 as const,
+          };
+        }
+        target.assignedSalesUserId = assignedUser.id;
+        target.assignedSalesName = assignedUser.name;
+        target.assignedSalesPhone = assignedUser.phone;
+        target.assignedAt = new Date().toISOString();
+        target.assignedBy = adminActor.actor;
+      } else if (body.salesUserId === null || body.salesUserId === '') {
+        delete target.assignedSalesUserId;
+        delete target.assignedSalesName;
+        delete target.assignedSalesPhone;
+        delete target.assignedAt;
+        delete target.assignedBy;
+      }
+
+      if (hasNotes) {
+        if (trackingNotes) {
+          target.trackingNotes = trackingNotes;
+        } else {
+          delete target.trackingNotes;
+        }
+      }
+
+      target.statusUpdatedAt = new Date().toISOString();
+      appendAudit(
+        store,
+        adminActor.actor,
+        'assign_order_sales',
+        orderNumber,
+        assignedUser
+          ? `Assigned order #${orderNumber} to salesperson ${assignedUser.name} (${assignedUser.phone}).`
+          : `Updated order assignment/notes on #${orderNumber}.`
+      );
+      return {
+        status: 200 as const,
+        order: toPublicOrderReceipt(target),
+        assignedUser,
+      };
+    });
+
+    if ('error' in result) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    const whatsappAssignUrl = result.assignedUser
+      ? buildSalesAssignmentWhatsAppUrl(result.order, result.assignedUser.phone, result.assignedUser.name)
+      : null;
+
+    return res.json({
+      ok: true,
+      order: result.order,
+      whatsappAssignUrl,
+    });
+  }
+);
 
 app.patch(
   '/api/admin/orders/:orderNumber/status',
@@ -2283,8 +3750,8 @@ app.patch(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    if (!adminActor || adminActor.role === 'sales') {
+      return res.status(403).json({ error: 'Dispatch Admin or Tracker permission required.' });
     }
     const orderNumber = String(req.params.orderNumber || '').trim().toUpperCase();
     if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
@@ -2300,25 +3767,39 @@ app.patch(
       return res.status(400).json({ error: 'Invalid order dispatch status.' });
     }
     const est = sanitizeTextInput((req.body as { estimatedDelivery?: unknown })?.estimatedDelivery, 160);
+    const hasNotes = (req.body as { trackingNotes?: unknown })?.trackingNotes !== undefined;
+    const notes = hasNotes
+      ? sanitizeTextInput((req.body as { trackingNotes?: unknown })?.trackingNotes, 240)
+      : undefined;
 
     const updated = await updateStore((store) => {
       const target = store.orders.find((o) => o.orderNumber === orderNumber);
-      if (!target) return null;
+      if (!target) return { error: 'Order not found.' as const, status: 404 as const };
+      if (adminActor.role === 'sales' && target.assignedSalesUserId !== adminActor.userKey) {
+        return {
+          error: 'This order is not assigned to your WhatsApp delivery queue.' as const,
+          status: 403 as const,
+        };
+      }
       target.status = rawStatus;
       target.statusUpdatedAt = new Date().toISOString();
       if (est) target.estimatedDelivery = est;
+      if (hasNotes) {
+        if (notes) target.trackingNotes = notes;
+        else delete target.trackingNotes;
+      }
       appendAudit(
         store,
         adminActor.actor,
         'update_order_status',
         orderNumber,
-        `Updated order status to "${rawStatus}".`
+        `Updated order status to "${rawStatus}" (${adminActor.role}).`
       );
-      return toPublicOrderReceipt(target);
+      return { status: 200 as const, order: toPublicOrderReceipt(target) };
     });
 
-    if (!updated) {
-      return res.status(404).json({ error: 'Order not found.' });
+    if ('error' in updated) {
+      return res.status(updated.status).json({ error: updated.error });
     }
 
     const notified = await notifyAndPersistOrderEvent(
@@ -2329,7 +3810,7 @@ app.patch(
     );
 
     return res.json({
-      order: notified?.order ?? updated,
+      order: notified?.order ?? updated.order,
       notificationEvents: notified?.events ?? [],
     });
   }
@@ -2344,8 +3825,8 @@ app.patch(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    if (!adminActor || adminActor.role === 'sales') {
+      return res.status(403).json({ error: 'Dispatch Admin or Tracker permission required.' });
     }
     const requestId = String(req.params.requestId || '').trim().toUpperCase();
     if (!/^FRM-\d{4,10}$/.test(requestId)) {
@@ -2427,8 +3908,8 @@ app.delete(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to delete orders.' });
     }
     const orderNumber = String(req.params.orderNumber || '').trim().toUpperCase();
     if (!/^LDF-\d{4,8}$/.test(orderNumber)) {
@@ -2456,8 +3937,8 @@ app.delete(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to delete wholesale quotes.' });
     }
     const quoteNumber = String(req.params.quoteNumber || '').trim().toUpperCase();
     if (!/^LDQ-\d{4,8}$/.test(quoteNumber)) {
@@ -2485,8 +3966,8 @@ app.delete(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to delete farmer requests.' });
     }
     const requestId = String(req.params.requestId || '').trim().toUpperCase();
     if (!/^FRM-\d{4,10}$/.test(requestId)) {
@@ -2514,8 +3995,8 @@ app.delete(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Dispatch Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to delete inquiries.' });
     }
     const inquiryId = String(req.params.inquiryId || '').trim().toUpperCase();
     if (!/^INQ-\d{4,10}$/.test(inquiryId)) {
@@ -2543,8 +4024,8 @@ app.delete(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to delete uploads.' });
     }
     const uploadId = String(req.params.id || '').trim();
     if (!/^[a-zA-Z0-9_-]{4,80}$/.test(uploadId)) {
@@ -2622,8 +4103,8 @@ app.post(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to reset site content.' });
     }
     const resetContent = await updateStore((store) => {
       const defaults = createFactorySiteContent();
@@ -2645,11 +4126,263 @@ app.post(
   }
 );
 
-// Encrypted cPanel Integrations Vault (never leaks plaintext secrets to browser)
+// Quick stock toggle available to BOTH Dispatcher & Owner Admin (cannot alter prices)
+app.patch(
+  '/api/admin/products/:productId/stock',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role === 'sales') {
+      return res.status(403).json({ error: 'Admin or Tracker permission required.' });
+    }
+    const productId = sanitizeTextInput(req.params.productId, 64)
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '');
+    const inStock = (req.body as { inStock?: unknown })?.inStock;
+    if (!productId || typeof inStock !== 'boolean') {
+      return res.status(400).json({ error: 'Provide a valid product ID and boolean inStock.' });
+    }
+    const updatedContent = await updateStore((store) => {
+      const current = store.siteContent ?? createDefaultSiteContent();
+      const products = getResolvedProducts(current).map((p) =>
+        p.id === productId ? { ...p, inStock } : p
+      );
+      if (!products.some((p) => p.id === productId)) {
+        return null;
+      }
+      const nextContent: SiteEditableContent = {
+        ...current,
+        products,
+        version: (current.version ?? 1) + 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: adminActor.actor,
+      };
+      store.siteContent = nextContent;
+      appendAudit(
+        store,
+        adminActor.actor,
+        'toggle_stock',
+        productId,
+        `Marked product ${productId} as ${inStock ? 'In Stock' : 'Out of Stock'}.`
+      );
+      return nextContent;
+    });
+    if (!updatedContent) {
+      return res.status(404).json({ error: 'Product not found.' });
+    }
+    await syncSiteContentToCodeFile(updatedContent);
+    return res.json({ ok: true, content: updatedContent });
+  }
+);
+
+// Promo Codes & Scheduled Deals (Owner Admin write)
+app.get('/api/admin/promos', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor || adminActor.role !== 'owner') {
+    return res.status(403).json({ error: 'Owner Admin permission required.' });
+  }
+  const store = await readStore();
+  return res.json({ ok: true, promos: store.promoCodes ?? [] });
+});
+
+app.post(
+  '/api/admin/promos',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to create promo codes.' });
+    }
+    const parsed = sanitizePromoCodeInput(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error });
+    }
+    const result = await updateStore((store) => {
+      const list = store.promoCodes ?? [];
+      if (list.some((p) => p.code === parsed.promo.code)) {
+        return { error: `Promo code "${parsed.promo.code}" already exists.` as const };
+      }
+      list.unshift(parsed.promo);
+      store.promoCodes = list.slice(0, 100);
+      appendAudit(
+        store,
+        adminActor.actor,
+        'create_promo',
+        parsed.promo.code,
+        `Created promo ${parsed.promo.code} (${parsed.promo.type === 'percent' ? `${parsed.promo.value}%` : `KES ${parsed.promo.value}`} off).`
+      );
+      return { promo: parsed.promo, promos: store.promoCodes };
+    });
+    if ('error' in result) {
+      return res.status(409).json({ error: result.error });
+    }
+    return res.status(201).json({ ok: true, ...result });
+  }
+);
+
+app.put(
+  '/api/admin/promos/:promoId',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to update promo codes.' });
+    }
+    const promoId = sanitizeTextInput(req.params.promoId, 64).toLowerCase();
+    const result = await updateStore((store) => {
+      const list = store.promoCodes ?? [];
+      const idx = list.findIndex((p) => p.id === promoId);
+      if (idx === -1) return { status: 404 as const, error: 'Promo code not found.' };
+      const parsed = sanitizePromoCodeInput({ ...req.body, id: promoId }, list[idx]);
+      if (!parsed.ok) return { status: 400 as const, error: parsed.error };
+      if (list.some((p, i) => i !== idx && p.code === parsed.promo.code)) {
+        return { status: 409 as const, error: `Promo code "${parsed.promo.code}" already exists.` };
+      }
+      list[idx] = parsed.promo;
+      store.promoCodes = list;
+      appendAudit(
+        store,
+        adminActor.actor,
+        'update_promo',
+        parsed.promo.code,
+        `Updated promo ${parsed.promo.code} (${parsed.promo.active ? 'active' : 'paused'}).`
+      );
+      return { status: 200 as const, promo: parsed.promo, promos: list };
+    });
+    if (result.status !== 200) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    return res.json({ ok: true, promo: result.promo, promos: result.promos });
+  }
+);
+
+app.delete(
+  '/api/admin/promos/:promoId',
+  enforceRateLimit(authLimiter),
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required to delete promo codes.' });
+    }
+    const promoId = sanitizeTextInput(req.params.promoId, 64).toLowerCase();
+    const result = await updateStore((store) => {
+      const list = store.promoCodes ?? [];
+      const idx = list.findIndex((p) => p.id === promoId);
+      if (idx === -1) return null;
+      const [removed] = list.splice(idx, 1);
+      store.promoCodes = list;
+      appendAudit(store, adminActor.actor, 'delete_promo', removed.code, `Deleted promo ${removed.code}.`);
+      return list;
+    });
+    if (!result) {
+      return res.status(404).json({ error: 'Promo code not found.' });
+    }
+    return res.json({ ok: true, promos: result });
+  }
+);
+
+// Staff Access Passcode Management (Owner Admin ONLY — never exposes plaintext or hash)
+app.get('/api/admin/staff-access', enforceRateLimit(lookupLimiter), async (req, res) => {
+  const adminActor = extractAdminActor(req);
+  if (!adminActor || adminActor.role !== 'owner') {
+    return res.status(403).json({ error: 'Owner Admin permission required.' });
+  }
+  const store = await readStore();
+  return res.json({
+    ok: true,
+    dispatcherConfigured: Boolean(
+      process.env.DISPATCHER_PASSCODE?.trim() || store.dispatcherCredentialHash
+    ),
+    dispatcherSource: process.env.DISPATCHER_PASSCODE?.trim()
+      ? 'env'
+      : store.dispatcherCredentialHash
+        ? 'cpanel'
+        : 'none',
+    ownerSource: process.env.ADMIN_PASSCODE?.trim() ? 'env' : 'cpanel',
+  });
+});
+
+app.put(
+  '/api/admin/staff-access',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required.' });
+    }
+    const body = req.body as { dispatcherPasscode?: unknown; clearDispatcher?: unknown };
+    if (process.env.DISPATCHER_PASSCODE?.trim()) {
+      return res.status(400).json({
+        error: 'DISPATCHER_PASSCODE is locked by server environment configuration.',
+      });
+    }
+    if (body.clearDispatcher === true) {
+      await updateStore((store) => {
+        delete store.dispatcherCredentialHash;
+        appendAudit(store, adminActor.actor, 'clear_dispatcher_passcode', 'staff-access', 'Removed Dispatch Staff passcode.');
+      });
+      return res.json({ ok: true, dispatcherConfigured: false, dispatcherSource: 'none' });
+    }
+    const nextPasscode = sanitizeTextInput(body.dispatcherPasscode, 128);
+    if (nextPasscode.length < 8) {
+      return res.status(400).json({
+        error: 'Dispatch Staff passcode must be at least 8 characters.',
+      });
+    }
+    const envOwner = process.env.ADMIN_PASSCODE?.trim();
+    if (envOwner && timingSafeEqualAscii(nextPasscode, envOwner)) {
+      return res.status(400).json({
+        error: 'Dispatch Staff passcode must be different from the Owner Admin passcode.',
+      });
+    }
+    const storeCheck = await readStore();
+    if (
+      !envOwner &&
+      storeCheck.adminCredentialHash &&
+      verifyAdminPasscodeHash(nextPasscode, storeCheck.adminCredentialHash)
+    ) {
+      return res.status(400).json({
+        error: 'Dispatch Staff passcode must be different from the Owner Admin passcode.',
+      });
+    }
+    await updateStore((store) => {
+      store.dispatcherCredentialHash = hashAdminPasscode(nextPasscode);
+      appendAudit(
+        store,
+        adminActor.actor,
+        'set_dispatcher_passcode',
+        'staff-access',
+        'Set/rotated Dispatch Staff passcode (scrypt-hashed).'
+      );
+    });
+    return res.json({ ok: true, dispatcherConfigured: true, dispatcherSource: 'cpanel' });
+  }
+);
+
+// Encrypted cPanel Integrations Vault (Owner Admin ONLY — never leaks plaintext secrets)
 app.get('/api/admin/integrations', enforceRateLimit(lookupLimiter), async (req, res) => {
   const adminActor = extractAdminActor(req);
-  if (!adminActor) {
-    return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+  if (!adminActor || adminActor.role !== 'owner') {
+    return res.status(403).json({ error: 'Owner Admin permission required.' });
   }
   try {
     const saved = await getSavedIntegrations(true);
@@ -2671,8 +4404,8 @@ app.put(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required.' });
     }
     try {
       const existing = await getSavedIntegrations(true);
@@ -2711,8 +4444,8 @@ app.post(
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
     const adminActor = extractAdminActor(req);
-    if (!adminActor) {
-      return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required.' });
     }
     try {
       const runtimeEnv = await getRuntimeEnv(true);
@@ -2751,10 +4484,142 @@ app.post(
   }
 );
 
+app.post(
+  '/api/admin/integrations/verify-callback',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required.' });
+    }
+    const runtimeEnv = await getRuntimeEnv(true);
+    const origin = getRequestPublicOrigin(req);
+    const mpesaConfig = resolveMpesaConfig(runtimeEnv, origin);
+    const autoConfig = resolveDispatchAutomationConfig(runtimeEnv);
+    const sampleSig = verifyMpesaCallbackToken(
+      'LDF-00000000',
+      undefined,
+      mpesaConfig.callbackSecret
+    );
+    void sampleSig;
+    const isHttpsCallback = mpesaConfig.callbackBaseUrl.startsWith('https://');
+    const isLocalhost = /localhost|127\.0\.0\.1/i.test(mpesaConfig.callbackBaseUrl);
+    return res.json({
+      ok: true,
+      callbackBaseUrl: mpesaConfig.callbackBaseUrl || `${origin || ''}/api/mpesa/callback`,
+      isPublicHttpsReady: isHttpsCallback && !isLocalhost,
+      autoPackingOnPaid: autoConfig.autoPackingOnPaid,
+      autoProgressEnabled: autoConfig.autoProgressEnabled,
+      message:
+        isHttpsCallback && !isLocalhost
+          ? 'Signed HMAC Daraja callback webhook is publicly reachable over HTTPS and ready for STK Push notifications.'
+          : 'Callback HMAC verification is ready; configure APP_URL or MPESA_CALLBACK_URL with an HTTPS public domain before switching Daraja to production.',
+    });
+  }
+);
+
+async function runAutoDispatchCycle(appUrl?: string, forceRun = false) {
+  const runtimeEnv = await getRuntimeEnv();
+  const autoConfig = resolveDispatchAutomationConfig(runtimeEnv);
+  if (!forceRun && !autoConfig.autoProgressEnabled) {
+    return { progressed: [] as Array<{ orderNumber: string; nextStatus: string; reason: string }> };
+  }
+  const effectiveConfig = forceRun
+    ? { ...autoConfig, autoProgressEnabled: true }
+    : autoConfig;
+
+  const storeSnapshot = await readStore();
+  const nowMs = Date.now();
+  const candidates: Array<{
+    orderNumber: string;
+    nextStatus: 'packing' | 'dispatched' | 'delivered';
+    trigger: OrderNotificationTrigger;
+    reason: string;
+  }> = [];
+
+  for (const ord of storeSnapshot.orders.slice(0, 120)) {
+    const tr = evaluateAutoDispatchTransition(ord, effectiveConfig, nowMs);
+    if (tr) {
+      candidates.push({
+        orderNumber: ord.orderNumber,
+        nextStatus: tr.nextStatus,
+        trigger: tr.trigger,
+        reason: tr.reason,
+      });
+    }
+    if (candidates.length >= 25) break;
+  }
+
+  const progressed: Array<{ orderNumber: string; nextStatus: string; reason: string }> = [];
+  for (const cand of candidates) {
+    const applied = await updateStore((store) => {
+      const target = store.orders.find((o) => o.orderNumber === cand.orderNumber);
+      if (!target) return null;
+      const verifiedTr = evaluateAutoDispatchTransition(target, effectiveConfig, Date.now());
+      if (!verifiedTr) return null;
+      target.status = verifiedTr.nextStatus;
+      target.statusUpdatedAt = new Date().toISOString();
+      target.autoDispatchedByScheduler = true;
+      appendAudit(
+        store,
+        'system-auto-dispatch',
+        'auto_advance_order',
+        cand.orderNumber,
+        verifiedTr.reason
+      );
+      return verifiedTr;
+    });
+    if (applied) {
+      await notifyAndPersistOrderEvent(
+        cand.orderNumber,
+        applied.trigger,
+        appUrl,
+        'status_updated'
+      );
+      progressed.push({
+        orderNumber: cand.orderNumber,
+        nextStatus: applied.nextStatus,
+        reason: applied.reason,
+      });
+    }
+  }
+
+  return { progressed };
+}
+
+app.post(
+  '/api/admin/dispatch/run-automation',
+  enforceRateLimit(authLimiter),
+  requireJsonBody,
+  async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      return res.status(403).json({ error: 'Invalid request origin.' });
+    }
+    const adminActor = extractAdminActor(req);
+    if (!adminActor || adminActor.role !== 'owner') {
+      return res.status(403).json({ error: 'Owner Admin permission required.' });
+    }
+    try {
+      const { progressed } = await runAutoDispatchCycle(getRequestPublicOrigin(req), true);
+      return res.json({
+        ok: true,
+        progressedCount: progressed.length,
+        progressed,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Unable to run dispatch automation cycle.' });
+    }
+  }
+);
+
 app.get('/api/admin/audit-log', enforceRateLimit(lookupLimiter), async (req, res) => {
   const adminActor = extractAdminActor(req);
-  if (!adminActor) {
-    return res.status(403).json({ error: 'Site cPanel Admin authentication required.' });
+  if (!adminActor || adminActor.role !== 'owner') {
+    return res.status(403).json({ error: 'Owner Admin permission required.' });
   }
   try {
     const store = await readStore();
@@ -2964,6 +4829,7 @@ if (process.env.VERCEL) {
 } else {
   (async () => {
     await reconcileStoreAndCodeSiteContent();
+    await getSavedIntegrations(true);
 
     if (isProd) {
       const distDir = path.resolve(PROJECT_ROOT, 'dist');
@@ -2971,7 +4837,10 @@ if (process.env.VERCEL) {
 
       const sendSubdomainAwareIndex = (req: Request, res: Response) => {
         const origin = getRequestPublicOrigin(req);
-        const cmdRoute = isCmdRoutePath(req.path, getCmdRoutePath());
+        const normalizedReqPath = req.path.replace(/\/+$/, '').toLowerCase() || '/';
+        const cmdRoute =
+          isCmdRoutePath(req.path, getCmdRoutePath()) ||
+          normalizedReqPath === '/cpanel-login';
         res.setHeader(
           'Cache-Control',
           cmdRoute ? 'no-store, no-cache, must-revalidate' : 'no-cache'
@@ -3058,6 +4927,13 @@ if (process.env.VERCEL) {
     }
 
     registerErrorHandler(app);
+
+    const autoDispatchInterval = setInterval(() => {
+      void runAutoDispatchCycle(process.env.APP_URL).catch(() => {
+        // Non-fatal background cycle error
+      });
+    }, 60_000);
+    autoDispatchInterval.unref();
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Limuru Dairy server listening on http://localhost:${PORT}`);

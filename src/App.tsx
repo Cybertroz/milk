@@ -25,6 +25,10 @@ const AboutPage = lazy(() =>
 const AdminDispatchPage = lazy(() =>
   import('./components/AdminDispatchPage').then((m) => ({ default: m.AdminDispatchPage }))
 );
+const AdminLoginPage = lazy(() =>
+  import('./components/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+import type { AuthenticatedAdminResult } from './components/AdminPasscodeChallengeModal';
 const CartDrawer = lazy(() =>
   import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
 );
@@ -53,12 +57,15 @@ const UserProfileModal = lazy(() =>
   import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
 );
 import {
-  FREE_DELIVERY_THRESHOLD_KES,
   buildWhatsAppOrderUrl,
   calculateCartSummary,
   getCartQuantityMap,
 } from './utils/catalog';
-import { getVisibleProducts } from './utils/siteContent';
+import {
+  getFreeDeliveryThresholdKes,
+  getVisibleDeliveryZones,
+  getVisibleProducts,
+} from './utils/siteContent';
 import { getStoredOrderHistory, SEED_PAST_ORDERS } from './utils/orderStorage';
 import { loadDeliveryPrefs, saveDeliveryPrefs } from './utils/deliveryPrefs';
 import { MAX_ITEM_QUANTITY } from './utils/security';
@@ -98,7 +105,7 @@ function DocumentTitleSync({ activePage }: { activePage: PageRoute }) {
     setMeta('meta[property="og:description"]', meta.description);
     setMeta('meta[name="twitter:title"]', meta.title);
     setMeta('meta[name="twitter:description"]', meta.description);
-    if (activePage !== 'admin' && typeof window !== 'undefined') {
+    if (activePage !== 'admin' && activePage !== 'admin-login' && typeof window !== 'undefined') {
       const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
       setMeta('meta[property="og:url"]', canonicalUrl);
       const canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -208,6 +215,11 @@ function RouteRevealBoundary({
 function AppContent() {
   const { siteContent } = useSiteContent();
   const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
+  const liveZones = useMemo(() => getVisibleDeliveryZones(siteContent), [siteContent]);
+  const freeDeliveryThresholdKes = useMemo(
+    () => getFreeDeliveryThresholdKes(siteContent),
+    [siteContent]
+  );
   const initialRoute = (() => {
     const wpPage = getRuntimeConfig().initialPage;
     if (typeof window !== 'undefined') {
@@ -267,6 +279,7 @@ function AppContent() {
   const [legalTab, setLegalTab] = useState<LegalPolicyTab>('privacy');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [adminSession, setAdminSession] = useState<AuthenticatedAdminResult | null>(null);
   const [orderHistoryCount, setOrderHistoryCount] = useState<number>(() => {
     try {
       return getStoredOrderHistory().length;
@@ -358,6 +371,7 @@ function AppContent() {
   const handleSignOut = useCallback(() => {
     setAuthUser(null);
     setSessionToken(null);
+    setAdminSession(null);
     fetch(resolveApiUrl('/api/auth/logout'), {
       method: 'POST',
       credentials: 'same-origin',
@@ -386,9 +400,10 @@ function AppContent() {
       robotsMeta.setAttribute('name', 'robots');
       document.head.appendChild(robotsMeta);
     }
+    const isPrivateAdminPage = activePage === 'admin' || activePage === 'admin-login';
     robotsMeta.setAttribute(
       'content',
-      activePage === 'admin' ? 'noindex, nofollow, noarchive' : 'index, follow'
+      isPrivateAdminPage ? 'noindex, nofollow, noarchive' : 'index, follow'
     );
 
     let referrerMeta = document.querySelector('meta[name="referrer"]');
@@ -399,7 +414,7 @@ function AppContent() {
     }
     referrerMeta.setAttribute(
       'content',
-      activePage === 'admin' ? 'no-referrer' : 'strict-origin-when-cross-origin'
+      isPrivateAdminPage ? 'no-referrer' : 'strict-origin-when-cross-origin'
     );
   }, [activePage]);
 
@@ -650,8 +665,12 @@ function AppContent() {
 
   const cartQuantities = useMemo(() => getCartQuantityMap(cart), [cart]);
   const cartSummary = useMemo(
-    () => calculateCartSummary(cart, undefined, liveProducts),
-    [cart, liveProducts]
+    () =>
+      calculateCartSummary(cart, preferredZoneId, liveProducts, {
+        deliveryZones: liveZones,
+        freeDeliveryThresholdKes,
+      }),
+    [cart, preferredZoneId, liveProducts, liveZones, freeDeliveryThresholdKes]
   );
   const { itemCount } = cartSummary;
 
@@ -693,6 +712,9 @@ function AppContent() {
     setQuickViewProduct(null);
   }, []);
 
+  const isStandaloneAdminScreen =
+    activePage === 'admin-login' || (activePage === 'admin' && !adminSession);
+
   return (
     <>
     <DocumentTitleSync activePage={activePage} />
@@ -702,21 +724,23 @@ function AppContent() {
         revealReady ? 'reveal-ready' : ''
       }`}
     >
-      <Header
-        activePage={activePage}
-        cartCount={itemCount}
-        cartSubtotalKes={cartSummary.subtotalKes}
-        orderCount={orderHistoryCount}
-        authUser={authUser}
-        cartBtnRef={cartBtnRef}
-        onNavigate={navigateTo}
-        onSelectFlavour={handleNavigateShop}
-        onQuickViewProduct={handleQuickView}
-        onAddToCart={handleAddToCart}
-        onScrollToFooter={handleScrollToFooter}
-        onOpenCart={openCart}
-        onOpenProfile={openProfile}
-      />
+      {!isStandaloneAdminScreen && (
+        <Header
+          activePage={activePage}
+          cartCount={itemCount}
+          cartSubtotalKes={cartSummary.subtotalKes}
+          orderCount={orderHistoryCount}
+          authUser={authUser}
+          cartBtnRef={cartBtnRef}
+          onNavigate={navigateTo}
+          onSelectFlavour={handleNavigateShop}
+          onQuickViewProduct={handleQuickView}
+          onAddToCart={handleAddToCart}
+          onScrollToFooter={handleScrollToFooter}
+          onOpenCart={openCart}
+          onOpenProfile={openProfile}
+        />
+      )}
 
       <main className="relative z-10 flex-1 overflow-x-clip">
         <Suspense fallback={<PageRouteFallback />}>
@@ -774,10 +798,26 @@ function AppContent() {
 
             {activePage === 'media' && <MediaPage onNavigate={navigateTo} />}
 
+            {activePage === 'admin-login' && (
+              <AdminLoginPage
+                authUser={authUser}
+                sessionToken={sessionToken}
+                onAuthenticated={(session) => {
+                  setAdminSession(session);
+                  navigateTo('admin');
+                }}
+                onEmailSessionUpdated={handleSignedIn}
+                onNavigate={navigateTo}
+              />
+            )}
+
             {activePage === 'admin' && (
               <AdminDispatchPage
                 authUser={authUser}
                 sessionToken={sessionToken}
+                initialAdminSession={adminSession}
+                onSessionChange={setAdminSession}
+                onEmailSessionUpdated={handleSignedIn}
                 onNavigate={navigateTo}
               />
             )}
@@ -785,13 +825,15 @@ function AppContent() {
         </Suspense>
       </main>
 
-      <div className={!cartOpen ? 'pb-16 md:pb-20' : ''}>
-        <Footer
-          onNavigate={navigateTo}
-          onOpenContact={openContactModal}
-          onOpenLegal={openLegalModal}
-        />
-      </div>
+      {!isStandaloneAdminScreen && (
+        <div className={!cartOpen ? 'pb-16 md:pb-20' : ''}>
+          <Footer
+            onNavigate={navigateTo}
+            onOpenContact={openContactModal}
+            onOpenLegal={openLegalModal}
+          />
+        </div>
+      )}
 
       {/* Contact / Stockist Inquiry Modal */}
       {contactOpen && (
@@ -883,12 +925,13 @@ function AppContent() {
               }
             }}
             onGoShop={() => handleNavigateShop('all')}
+            onNavigateAdminLogin={() => navigateTo('admin-login')}
           />
         </Suspense>
       )}
 
       {/* Desktop Persistent Bottom Checkout Bar whenever basket has items */}
-      {itemCount > 0 && !cartOpen && (
+      {!isStandaloneAdminScreen && itemCount > 0 && !cartOpen && (
         <div
           data-testid="floating-checkout-bar"
           className="print-hide hidden md:flex fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[55] w-[calc(100vw-1.5rem)] max-w-lg bg-[#0d2433] text-white border border-[#27a8ec]/50 shadow-[0_18px_48px_-12px_rgba(13,36,51,0.55)] px-4 py-3 items-center justify-between gap-3"
@@ -903,7 +946,7 @@ function AppContent() {
               </div>
               <div className="text-[11px] text-[#8fd5f7] truncate">
                 {cartSummary.qualifiesFreeDelivery
-                  ? `Free delivery unlocked (≥ KES ${FREE_DELIVERY_THRESHOLD_KES})`
+                  ? `Free delivery unlocked (≥ KES ${cartSummary.freeDeliveryThresholdKes})`
                   : `Add KES ${cartSummary.remainingForFreeDeliveryKes} for free delivery`}
               </div>
             </div>
@@ -917,7 +960,8 @@ function AppContent() {
                   deliveryZoneId: preferredZoneId,
                   deliveryWindowId: preferredWindowId,
                 },
-                liveProducts
+                liveProducts,
+                { deliveryZones: liveZones, freeDeliveryThresholdKes }
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -940,7 +984,7 @@ function AppContent() {
       )}
 
       {/* Sleek Mobile Sticky Bottom Action Bar: Cart + WhatsApp (appears after hero scroll, off-home, or with items) */}
-      {!cartOpen && (itemCount > 0 || activePage !== 'home' || hasScrolledPastHero) && (
+      {!isStandaloneAdminScreen && !cartOpen && (itemCount > 0 || activePage !== 'home' || hasScrolledPastHero) && (
         <div
           data-testid="mobile-bottom-bar"
           className="md:hidden print-hide fixed bottom-0 inset-x-0 z-[55] bg-[#0d2433] text-white border-t border-[#27a8ec]/40 px-3 py-1.5 flex items-center gap-2 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
@@ -965,7 +1009,8 @@ function AppContent() {
                       deliveryZoneId: preferredZoneId,
                       deliveryWindowId: preferredWindowId,
                     },
-                    liveProducts
+                    liveProducts,
+                    { deliveryZones: liveZones, freeDeliveryThresholdKes }
                   )
                 : 'https://wa.me/254713833814'
             }
@@ -1049,7 +1094,7 @@ function AppContent() {
       ))}
 
       {/* Global interactive pointer milk splash overlay */}
-      <MilkClickRipple />
+      {!isStandaloneAdminScreen && <MilkClickRipple />}
     </div>
     </>
   );

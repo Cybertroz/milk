@@ -15,6 +15,7 @@ import {
   Search,
   ShoppingBag,
   Smartphone,
+  Tag,
   Trash2,
   Truck,
   User,
@@ -30,8 +31,6 @@ import type {
 } from '../types/dairy';
 import {
   DELIVERY_WINDOWS,
-  DELIVERY_ZONES,
-  FREE_DELIVERY_THRESHOLD_KES,
   buildWhatsAppOrderUrl,
   buildWhatsAppTrackOrderUrl,
   calculateCartSummary,
@@ -48,7 +47,11 @@ import {
   type SavedOrderLookup,
 } from '../utils/security';
 import { useSiteContent } from '../context/SiteContentContext';
-import { getVisibleProducts } from '../utils/siteContent';
+import {
+  getFreeDeliveryThresholdKes,
+  getVisibleDeliveryZones,
+  getVisibleProducts,
+} from '../utils/siteContent';
 import { auth, saveOrderToFirestore } from '../lib/firebase';
 import { loadDeliveryPrefs, saveDeliveryPrefs } from '../utils/deliveryPrefs';
 import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
@@ -258,12 +261,87 @@ export function CartDrawer({
     setManuallyAdjustedIds((prev) => (prev[productId] ? prev : { ...prev, [productId]: true }));
   };
 
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    label?: string;
+    discountKes: number;
+    message: string;
+  } | null>(null);
+  const [promoError, setPromoError] = useState('');
+  const [promoLoading, setPromoLoading] = useState(false);
+
   const { siteContent } = useSiteContent();
   const liveProducts = getVisibleProducts(siteContent);
-  const selectedZone = getDeliveryZoneById(form.deliveryZoneId);
+  const liveZones = getVisibleDeliveryZones(siteContent);
+  const freeDeliveryThresholdKes = getFreeDeliveryThresholdKes(siteContent);
+  const selectedZone = getDeliveryZoneById(
+    form.deliveryZoneId,
+    liveZones,
+    freeDeliveryThresholdKes
+  );
   const selectedWindow = getDeliveryWindowById(form.deliveryWindowId);
-  const summary = calculateCartSummary(cart, selectedZone.id, liveProducts);
-  const whatsappUrl = buildWhatsAppOrderUrl(cart, form, liveProducts);
+  const summary = calculateCartSummary(cart, selectedZone.id, liveProducts, {
+    deliveryZones: liveZones,
+    freeDeliveryThresholdKes,
+    discountKes: appliedPromo?.discountKes ?? 0,
+  });
+  const whatsappUrl = buildWhatsAppOrderUrl(cart, form, liveProducts, {
+    deliveryZones: liveZones,
+    freeDeliveryThresholdKes,
+    promoCode: appliedPromo?.code,
+    discountKes: appliedPromo?.discountKes,
+  });
+
+  useEffect(() => {
+    if (summary.subtotalKes === 0 && appliedPromo) {
+      setAppliedPromo(null);
+      setPromoError('');
+    }
+  }, [summary.subtotalKes, appliedPromo]);
+
+  const handleApplyPromo = async () => {
+    const cleaned = promoInput.trim();
+    if (!cleaned) {
+      setPromoError('Enter a promo code first.');
+      return;
+    }
+    setPromoLoading(true);
+    setPromoError('');
+    try {
+      const res = await fetch(resolveApiUrl('/api/promos/validate'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildApiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ code: cleaned, cart }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        valid?: boolean;
+        code?: string;
+        label?: string;
+        discountKes?: number;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.valid || !data.code) {
+        setAppliedPromo(null);
+        setPromoError(data.message || data.error || 'Promo code could not be applied.');
+        return;
+      }
+      setAppliedPromo({
+        code: data.code,
+        label: data.label,
+        discountKes: Number(data.discountKes || 0),
+        message: data.message || `Applied ${data.code}`,
+      });
+      setPromoInput(data.code);
+      setPromoError('');
+    } catch {
+      setPromoError('Could not validate promo code right now. Please retry.');
+    } finally {
+      setPromoLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (authUser) {
@@ -336,6 +414,9 @@ export function CartDrawer({
         lookupToken,
       };
       setPendingMpesa(null);
+      setAppliedPromo(null);
+      setPromoInput('');
+      setPromoError('');
       setReceipt(confirmedOrder);
       setActiveTrackAuth({
         lookupToken: lookupToken || undefined,
@@ -359,17 +440,21 @@ export function CartDrawer({
     [onClearCart]
   );
 
-  // Real-Time Server-Sent Events (SSE) subscription for live order & notification updates
-  const activeReceiptOrderNumber = receipt?.orderNumber ?? null;
+  // Real-Time Server-Sent Events (SSE) subscription for live M-Pesa callback, order & notification updates
+  const activeStreamOrderNumber =
+    receipt?.orderNumber ?? pendingMpesa?.order.orderNumber ?? null;
+  const activePendingLookupToken = pendingMpesa?.lookupToken;
+
   useEffect(() => {
-    if (!isOpen || !activeReceiptOrderNumber) {
+    if (!isOpen || !activeStreamOrderNumber) {
       setSseConnected(false);
       return;
     }
 
     const token =
       activeTrackAuth?.lookupToken ||
-      (savedLookup?.orderNumber === activeReceiptOrderNumber
+      activePendingLookupToken ||
+      (savedLookup?.orderNumber === activeStreamOrderNumber
         ? savedLookup.lookupToken
         : undefined);
     const phone = activeTrackAuth?.verifyPhone;
@@ -382,7 +467,7 @@ export function CartDrawer({
     if (phone) params.set('phone', phone);
 
     const streamUrl = resolveApiUrl(
-      `/api/orders/${encodeURIComponent(activeReceiptOrderNumber)}/stream?${params.toString()}`
+      `/api/orders/${encodeURIComponent(activeStreamOrderNumber)}/stream?${params.toString()}`
     );
 
     let closed = false;
@@ -392,7 +477,22 @@ export function CartDrawer({
       if (closed || typeof evt.data !== 'string') return;
       try {
         const parsed = JSON.parse(evt.data) as { order?: OrderReceipt };
-        if (parsed.order?.orderNumber === activeReceiptOrderNumber) {
+        if (parsed.order?.orderNumber === activeStreamOrderNumber) {
+          if (pendingMpesa && parsed.order.orderNumber === pendingMpesa.order.orderNumber) {
+            if (parsed.order.paymentStatus === 'paid') {
+              finalizeConfirmedOrder(parsed.order, pendingMpesa.lookupToken);
+              return;
+            }
+            if (
+              parsed.order.paymentStatus === 'failed' ||
+              parsed.order.paymentStatus === 'cancelled'
+            ) {
+              setPendingMpesa((curr) =>
+                curr ? { ...curr, order: parsed.order! } : curr
+              );
+              return;
+            }
+          }
           setReceipt(parsed.order);
           try {
             saveOrderToHistory(parsed.order);
@@ -419,7 +519,15 @@ export function CartDrawer({
       eventSource.removeEventListener('order', handleOrderEvent as EventListener);
       eventSource.close();
     };
-  }, [isOpen, activeReceiptOrderNumber, activeTrackAuth, savedLookup]);
+  }, [
+    isOpen,
+    activeStreamOrderNumber,
+    activePendingLookupToken,
+    activeTrackAuth,
+    savedLookup,
+    pendingMpesa,
+    finalizeConfirmedOrder,
+  ]);
 
   const checkMpesaPaymentStatus = React.useCallback(
     async (
@@ -589,6 +697,7 @@ export function CartDrawer({
     const submissionForm: CheckoutFormData = {
       ...form,
       email: authUser.email,
+      ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
     };
 
     const validationErrors = validateCheckoutForm(submissionForm);
@@ -837,7 +946,7 @@ export function CartDrawer({
             <div className="text-xs font-semibold text-[#0d2433] flex items-center justify-between gap-2">
               {summary.qualifiesFreeDelivery ? (
                 <span className="text-[#0a74b5] font-bold">
-                  Free delivery unlocked (over KES {FREE_DELIVERY_THRESHOLD_KES})
+                  Free delivery unlocked (over KES {summary.freeDeliveryThresholdKes})
                 </span>
               ) : (
                 <span>
@@ -946,6 +1055,12 @@ export function CartDrawer({
                     </span>
                   </div>
                 ))}
+                {receipt.discountKes && receipt.discountKes > 0 ? (
+                  <div className="flex justify-between text-xs font-bold text-[#15803d] pt-2 border-t border-[#c3e8fb]">
+                    <span>Promo{receipt.promoCode ? ` (${receipt.promoCode})` : ''}</span>
+                    <span className="tabular-nums">- KES {receipt.discountKes}</span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between text-xs text-[#0d2433]/75 pt-2 border-t border-[#c3e8fb]">
                   <span>Delivery</span>
                   <span className="tabular-nums">
@@ -1562,7 +1677,7 @@ export function CartDrawer({
                     }}
                     className="w-full px-3 py-2 text-xs font-semibold bg-white border border-[#c3e8fb] text-[#0d2433] focus:outline-none focus:ring-2 focus:ring-[#27a8ec] cursor-pointer"
                   >
-                    {DELIVERY_ZONES.map((zone) => (
+                    {liveZones.map((zone) => (
                       <option key={zone.id} value={zone.id}>
                         {zone.label} · KES {zone.feeKes}
                       </option>
@@ -1682,6 +1797,60 @@ export function CartDrawer({
                 </div>
               </div>
 
+              {/* Promo Code Input */}
+              <div className="bg-white border border-[#c3e8fb] p-3.5 space-y-2">
+                <label
+                  htmlFor="cart-promo-input"
+                  className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74b5]"
+                >
+                  <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Promo / Deal Code (optional)</span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="cart-promo-input"
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. FRESH10"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs font-mono font-bold uppercase border border-[#c3e8fb] bg-[#f7fbff] text-[#0d2433] focus:outline-none focus:ring-2 focus:ring-[#27a8ec]"
+                  />
+                  {appliedPromo ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedPromo(null);
+                        setPromoInput('');
+                        setPromoError('');
+                      }}
+                      className="px-3 py-2 text-xs font-bold border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 cursor-pointer shrink-0"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={promoLoading}
+                      data-testid="apply-promo-btn"
+                      onClick={() => void handleApplyPromo()}
+                      className="px-4 py-2 text-xs font-extrabold uppercase tracking-wider bg-[#0d2433] hover:bg-[#0a74b5] text-white disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      {promoLoading ? 'Checking...' : 'Apply'}
+                    </button>
+                  )}
+                </div>
+                {appliedPromo && (
+                  <p className="text-[11px] font-semibold text-[#15803d]">
+                    {appliedPromo.message} (-KES {summary.discountKes})
+                  </p>
+                )}
+                {promoError && (
+                  <p className="text-[11px] font-semibold text-[#991b1b]" role="alert">
+                    {promoError}
+                  </p>
+                )}
+              </div>
+
               {/* Totals Breakdown */}
               <div className="bg-[#eef8fe] p-4 space-y-2 text-sm">
                 <div className="flex justify-between">
@@ -1690,6 +1859,14 @@ export function CartDrawer({
                     KES {summary.subtotalKes}
                   </span>
                 </div>
+                {summary.discountKes > 0 && (
+                  <div className="flex justify-between text-[#15803d]">
+                    <span>Promo Discount{appliedPromo?.code ? ` (${appliedPromo.code})` : ''}</span>
+                    <span data-testid="cart-discount-kes" className="font-bold tabular-nums">
+                      - KES {summary.discountKes}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-[#1b394d]">
                     Delivery ({selectedZone.region})

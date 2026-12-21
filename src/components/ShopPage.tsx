@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Boxes,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Compass,
+  Copy,
   Eye,
   Minus,
   Package,
@@ -13,6 +15,7 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  Tag,
   ThermometerSnowflake,
   X,
 } from 'lucide-react';
@@ -21,11 +24,11 @@ import type {
   DeliveryZoneId,
   FlavourKey,
   Product,
+  PublicPromoDeal,
   SizeLabel,
   SortOption,
 } from '../types/dairy';
 import {
-  DELIVERY_ZONES,
   FLAVOUR_TABS,
   SIZE_FILTERS,
   calculateWholesaleQuoteEstimate,
@@ -45,6 +48,7 @@ import { buildApiHeaders, resolveApiUrl } from '../utils/wpConfig';
 import { useSiteContent } from '../context/SiteContentContext';
 import {
   getResolvedPageSections,
+  getVisibleDeliveryZones,
   getVisibleProducts,
   getVisibleWholesalePacks,
   isBuiltInModuleVisible,
@@ -53,6 +57,7 @@ import { ProductStudioVisual, ResilientImage } from './BrandMark';
 import { SectionPageBreak } from './SectionPageBreak';
 import { PageHeaderBanner } from './PageHeaderBanner';
 import { TiltProductCard } from './TiltProductCard';
+import { MilkFluidCanvas, type MilkFluidCanvasHandle } from './MilkFluidCanvas';
 
 const ShopVirtualTour = lazy(() =>
   import('./ShopVirtualTour').then((m) => ({ default: m.ShopVirtualTour }))
@@ -98,6 +103,9 @@ export function ShopPage({
   const [size, setSize] = useState<'all' | SizeLabel>('all');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortOption>('featured');
+  const [activeDeals, setActiveDeals] = useState<PublicPromoDeal[]>([]);
+  const [copiedDealCode, setCopiedDealCode] = useState<string | null>(null);
+  const retailSplashRef = React.useRef<MilkFluidCanvasHandle | null>(null);
 
   useEffect(() => {
     setFlavour(initialFlavour);
@@ -106,6 +114,23 @@ export function ShopPage({
   useEffect(() => {
     setShopMode(initialMode);
   }, [initialMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(resolveApiUrl('/api/promos/active-deals'), { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { deals?: PublicPromoDeal[] } | null) => {
+        if (!cancelled && Array.isArray(data?.deals)) {
+          setActiveDeals(data.deals);
+        }
+      })
+      .catch(() => {
+        // Non-fatal if deals endpoint is offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const liveProducts = useMemo(() => getVisibleProducts(siteContent), [siteContent]);
 
@@ -201,6 +226,51 @@ export function ShopPage({
             </button>
         </div>
       </PageHeaderBanner>
+
+      {activeDeals.length > 0 && (
+        <div
+          data-testid="active-deals-banner"
+          className="bg-[#0d2433] text-white border-b border-[#27a8ec]/30"
+        >
+          <div className="site-container py-2.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs">
+            {activeDeals.map((deal) => (
+              <div key={deal.code} className="inline-flex items-center gap-2">
+                <Tag className="w-3.5 h-3.5 text-[#8fd5f7] shrink-0" aria-hidden="true" />
+                <span className="font-semibold">
+                  {deal.label} —{' '}
+                  <span className="text-[#8fd5f7]">
+                    {deal.type === 'percent' ? `${deal.value}% off` : `KES ${deal.value} off`}
+                  </span>
+                  {deal.minOrderKes > 0 ? ` (min KES ${deal.minOrderKes})` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard.writeText(deal.code);
+                    }
+                    setCopiedDealCode(deal.code);
+                    window.setTimeout(() => setCopiedDealCode(null), 1800);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0a74b5] hover:bg-[#27a8ec] text-white font-mono font-bold text-[11px] cursor-pointer transition-colors"
+                >
+                  {copiedDealCode === deal.code ? (
+                    <>
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                      <span>COPIED</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                      <span>{deal.code}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div key={shopMode} className="animate-view-fade">
         {shopMode === 'wholesale' ? (
@@ -364,8 +434,15 @@ export function ShopPage({
               ) : (
                 <div
                   key={`${flavour}-${size}-${sort}`}
-                  className="animate-view-fade grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 gap-y-6 sm:gap-y-10"
+                  className="relative animate-view-fade grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 gap-y-6 sm:gap-y-10"
                 >
+                  <MilkFluidCanvas
+                    ref={retailSplashRef}
+                    mode="showcase-overlay"
+                    accentTint="#8fd5f7"
+                    data-testid="shop-retail-milk-canvas"
+                    className="pointer-events-none absolute inset-0 w-full h-full z-30"
+                  />
                   {filteredProducts.map((product, idx) => {
                     const isBestValue = bestValueIds.has(product.id);
                     const isOutOfStock = product.inStock === false;
@@ -420,7 +497,14 @@ export function ShopPage({
                               type="button"
                               disabled={isOutOfStock}
                               onClick={(e) => {
-                                if (!isOutOfStock) onAddToCart(product, e.currentTarget);
+                                if (!isOutOfStock) {
+                                  retailSplashRef.current?.triggerElementBurst(
+                                    e.currentTarget,
+                                    product.glowColor || getFlavourAccentColor(product.flavour),
+                                    24
+                                  );
+                                  onAddToCart(product, e.currentTarget);
+                                }
                               }}
                               className={`flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider py-2.5 px-3 transition-colors ${
                                 isOutOfStock
@@ -494,7 +578,14 @@ export function ShopPage({
                                   disabled={isOutOfStock}
                                   data-testid={`retail-add-tray-${product.id}`}
                                   onClick={(e) => {
-                                    if (!isOutOfStock) onAddToCart(product, e.currentTarget, trayCount);
+                                    if (!isOutOfStock) {
+                                      retailSplashRef.current?.triggerElementBurst(
+                                        e.currentTarget,
+                                        product.glowColor || getFlavourAccentColor(product.flavour),
+                                        26
+                                      );
+                                      onAddToCart(product, e.currentTarget, trayCount);
+                                    }
                                   }}
                                   title={
                                     isOutOfStock
@@ -520,7 +611,14 @@ export function ShopPage({
                               type="button"
                               disabled={isOutOfStock}
                               onClick={(e) => {
-                                if (!isOutOfStock) onAddToCart(product, e.currentTarget);
+                                if (!isOutOfStock) {
+                                  retailSplashRef.current?.triggerElementBurst(
+                                    e.currentTarget,
+                                    product.glowColor || getFlavourAccentColor(product.flavour),
+                                    22
+                                  );
+                                  onAddToCart(product, e.currentTarget);
+                                }
                               }}
                               className={`flex-1 rounded-xl inline-flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider py-3 px-3 min-h-[44px] ${
                                 isOutOfStock
@@ -761,12 +859,17 @@ function WholesaleBulkEstimator({
     () => getVisibleWholesalePacks(siteContent),
     [siteContent]
   );
+  const liveZones = useMemo(
+    () => getVisibleDeliveryZones(siteContent),
+    [siteContent]
+  );
+  const wholesaleSplashRef = React.useRef<MilkFluidCanvasHandle | null>(null);
   const [cratesByPack, setCratesByPack] = useState<Record<string, number>>({
     'crate-longlife-500x12': 2,
     'crate-strawberry-500x12': 1,
   });
   const [deliveryZoneId, setDeliveryZoneId] =
-    useState<DeliveryZoneId>('limuru-tigoni');
+    useState<DeliveryZoneId>(liveZones[0]?.id ?? 'limuru-tigoni');
   const [organizationName, setOrganizationName] = useState('');
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
@@ -786,7 +889,8 @@ function WholesaleBulkEstimator({
   const estimate = calculateWholesaleQuoteEstimate(
     lineInputs,
     deliveryZoneId,
-    liveWholesalePacks
+    liveWholesalePacks,
+    liveZones
   );
 
   const adjustCrate = (packId: string, delta: number) => {
@@ -880,7 +984,14 @@ function WholesaleBulkEstimator({
 
         <div className="layout-split-7-5 gap-10 items-start">
           {/* Left 7 cols: Crate/Carton Selector Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <MilkFluidCanvas
+              ref={wholesaleSplashRef}
+              mode="showcase-overlay"
+              accentTint="#8fd5f7"
+              data-testid="shop-wholesale-milk-canvas"
+              className="pointer-events-none absolute inset-0 w-full h-full z-30"
+            />
             {liveWholesalePacks.map((pack) => {
               const crates = cratesByPack[pack.id] ?? 0;
               const linkedRetail = liveProducts.find((p) => p.id === pack.productId);
@@ -958,13 +1069,18 @@ function WholesaleBulkEstimator({
                     {linkedRetail && linkedRetail.inStock !== false && (
                       <button
                         type="button"
-                        onClick={(e) =>
+                        onClick={(e) => {
+                          wholesaleSplashRef.current?.triggerElementBurst(
+                            e.currentTarget,
+                            linkedRetail.glowColor || '#8fd5f7',
+                            24
+                          );
                           onAddToCart(
                             linkedRetail,
                             e.currentTarget,
                             pack.unitsPerCrate
-                          )
-                        }
+                          );
+                        }}
                         className="text-[11px] font-bold uppercase tracking-wider text-[#0a74b5] hover:text-[#0d2433] cursor-pointer"
                       >
                         {recentlyAddedIds[linkedRetail.id]
@@ -1172,7 +1288,7 @@ function WholesaleBulkEstimator({
                       }
                       className="w-full rounded-xl px-3.5 py-2.5 text-sm bg-white border border-[#c3e8fb] text-[#0d2433] focus:outline-none focus:ring-2 focus:ring-[#27a8ec] cursor-pointer"
                     >
-                      {DELIVERY_ZONES.map((zone) => (
+                      {liveZones.map((zone) => (
                         <option key={zone.id} value={zone.id}>
                           {zone.label} ({zone.eta})
                         </option>
