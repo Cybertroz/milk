@@ -34,6 +34,18 @@ test('resolveMpesaConfig defaults to Buy Goods Pay-to-Till and supports Till pre
     'https://limuru-dairy.vercel.app/api/mpesa/callback'
   );
 
+  const tillProdNoSecret = resolveMpesaConfig({
+    MPESA_ENV: 'production',
+    MPESA_CONSUMER_KEY: 'key123',
+    MPESA_CONSUMER_SECRET: 'sec123',
+    MPESA_SHORTCODE: '123456',
+    MPESA_TILL_NUMBER: '654321',
+    MPESA_PARTY_B: '999999',
+    MPESA_PASSKEY: 'pass123',
+    MPESA_CALLBACK_URL: 'https://limuru.co.ke/api/mpesa/callback',
+  });
+  assert.equal(tillProdNoSecret.isConfigured, false);
+
   const tillProd = resolveMpesaConfig({
     MPESA_ENV: 'production',
     MPESA_CONSUMER_KEY: 'key123',
@@ -43,6 +55,7 @@ test('resolveMpesaConfig defaults to Buy Goods Pay-to-Till and supports Till pre
     MPESA_PARTY_B: '999999',
     MPESA_PASSKEY: 'pass123',
     MPESA_CALLBACK_URL: 'https://limuru.co.ke/api/mpesa/callback',
+    MPESA_CALLBACK_SECRET: 'prod-callback-secret-1234',
   });
   assert.equal(tillProd.isConfigured, true);
   assert.equal(tillProd.baseUrl, 'https://api.safaricom.co.ke');

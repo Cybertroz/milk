@@ -23,6 +23,7 @@ interface CpanelStaffPanelProps {
   actor: string;
   getAuthHeaders: () => Record<string, string>;
   onTotpChanged?: () => void;
+  onTokenRotated?: (adminToken: string) => void;
 }
 
 interface StaffAccessStatus {
@@ -36,6 +37,7 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
   actor,
   getAuthHeaders,
   onTotpChanged,
+  onTokenRotated,
 }) => {
   const isOwner = role === 'owner';
 
@@ -46,6 +48,7 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
   const [setupManualKey, setSetupManualKey] = useState('');
   const [setupAccountName, setSetupAccountName] = useState('');
   const [setupCode, setSetupCode] = useState('');
+  const [rotateCurrentCode, setRotateCurrentCode] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [disableCode, setDisableCode] = useState('');
@@ -127,7 +130,7 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
   }, [loadPanelData]);
 
   // --- Independent Personal 2FA Actions ---
-  const handleStartTotpSetup = async () => {
+  const handleStartTotpSetup = async (currentCode?: string) => {
     setTotpBusy(true);
     setMsg(null);
     setRecoveryCodes(null);
@@ -136,7 +139,10 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         credentials: 'same-origin',
-        body: JSON.stringify({ issuer: 'Limuru Dairy cPanel' }),
+        body: JSON.stringify({
+          issuer: 'Limuru Dairy cPanel',
+          ...(currentCode?.trim() ? { currentCode: currentCode.trim() } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.qrDataUrl) {
@@ -166,16 +172,23 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         credentials: 'same-origin',
-        body: JSON.stringify({ code: cleanCode }),
+        body: JSON.stringify({
+          code: cleanCode,
+          ...(rotateCurrentCode.trim() ? { currentCode: rotateCurrentCode.trim() } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setMsg({ kind: 'err', text: data.error || 'Verification failed. Retry with a fresh 6-digit code.' });
         return;
       }
+      if (typeof data.adminToken === 'string' && data.adminToken) {
+        onTokenRotated?.(data.adminToken);
+      }
       setSetupQrDataUrl(null);
       setSetupManualKey('');
       setSetupCode('');
+      setRotateCurrentCode('');
       if (Array.isArray(data.recoveryCodes)) {
         setRecoveryCodes(data.recoveryCodes);
       }
@@ -186,7 +199,7 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
       void loadPanelData();
       setMsg({
         kind: 'ok',
-        text: `Personal Google Authenticator 2FA enabled for ${actor}. Save your 8 backup codes below.`,
+        text: `Personal Google Authenticator 2FA enabled for ${actor}. Earlier sessions were signed out. Save your 8 backup codes below.`,
       });
     } finally {
       setTotpBusy(false);
@@ -213,12 +226,15 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
         setMsg({ kind: 'err', text: data.error || 'Could not disable Google Authenticator 2FA.' });
         return;
       }
+      if (typeof data.adminToken === 'string' && data.adminToken) {
+        onTokenRotated?.(data.adminToken);
+      }
       setDisableCode('');
       setRecoveryCodes(null);
       if (data.totp) setTotpStatus(data.totp);
       onTotpChanged?.();
       void loadPanelData();
-      setMsg({ kind: 'ok', text: 'Your personal Google Authenticator 2FA has been removed.' });
+      setMsg({ kind: 'ok', text: 'Your personal Google Authenticator 2FA has been removed and earlier sessions were signed out.' });
     } finally {
       setTotpBusy(false);
     }
@@ -598,27 +614,108 @@ export const CpanelStaffPanel: React.FC<CpanelStaffPanelProps> = ({
                 Primary Owner 2FA is locked via <code className="font-mono">CMD_TOTP_SECRET</code> environment config. Assigned staff still use their own personal 2FA keys.
               </p>
             ) : (
-              <form
-                onSubmit={(e) => void handleDisableTotp(e)}
-                className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200/80"
-              >
-                <span className="text-[11px] font-bold text-slate-600">Disable My 2FA:</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Enter 6-digit code or backup code"
-                  value={disableCode}
-                  onChange={(e) => setDisableCode(e.target.value)}
-                  className="flex-1 max-w-xs rounded-lg px-3 py-1.5 text-xs font-mono border border-slate-300 bg-white"
-                />
-                <button
-                  type="submit"
-                  disabled={totpBusy}
-                  className="rounded-lg px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold cursor-pointer disabled:opacity-60"
+              <div className="space-y-2.5 pt-2 border-t border-emerald-200/80">
+                {setupQrDataUrl ? (
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center rounded-xl bg-white border border-[#c3e8fb] p-4">
+                    <div className="md:col-span-4 flex flex-col items-center justify-center rounded-xl bg-white border border-[#c3e8fb] p-3">
+                      <img
+                        src={setupQrDataUrl}
+                        alt="Scan replacement key with Google Authenticator app"
+                        className="w-40 h-40 object-contain"
+                      />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mt-1 text-center">
+                        {setupAccountName || actor}
+                      </span>
+                    </div>
+                    <form onSubmit={(e) => void handleVerifyTotpSetup(e)} className="md:col-span-8 space-y-2.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#0a74b5]">
+                        New Replacement Key
+                      </div>
+                      <code className="inline-block rounded-lg px-2.5 py-1 bg-[#eef8fe] border border-[#c3e8fb] font-mono text-xs font-bold text-[#0d2433] select-all">
+                        {setupManualKey}
+                      </code>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={8}
+                          placeholder="New 6-digit code"
+                          value={setupCode}
+                          onChange={(e) => setSetupCode(e.target.value)}
+                          className="w-full sm:w-44 rounded-lg px-3 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                        />
+                        <button
+                          type="submit"
+                          disabled={totpBusy}
+                          className="rounded-lg px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                        >
+                          Confirm New 2FA Key
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSetupQrDataUrl(null);
+                            setSetupManualKey('');
+                            setSetupCode('');
+                            setRotateCurrentCode('');
+                          }}
+                          className="rounded-lg px-3 py-1.5 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleStartTotpSetup(rotateCurrentCode);
+                    }}
+                    className="flex flex-col sm:flex-row sm:items-center gap-2"
+                  >
+                    <span className="text-[11px] font-bold text-slate-600">Replace 2FA Key:</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Current 6-digit code or backup code"
+                      value={rotateCurrentCode}
+                      onChange={(e) => setRotateCurrentCode(e.target.value)}
+                      className="flex-1 max-w-xs rounded-lg px-3 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={totpBusy || !rotateCurrentCode.trim()}
+                      className="rounded-lg px-3 py-1.5 border border-[#0a74b5]/40 text-[#0a74b5] hover:bg-[#eef8fe] text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      Verify &amp; Rotate Key
+                    </button>
+                  </form>
+                )}
+
+                <form
+                  onSubmit={(e) => void handleDisableTotp(e)}
+                  className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-emerald-200/80"
                 >
-                  Disable My 2FA
-                </button>
-              </form>
+                  <span className="text-[11px] font-bold text-slate-600">Disable My 2FA:</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Enter 6-digit code or backup code"
+                    value={disableCode}
+                    onChange={(e) => setDisableCode(e.target.value)}
+                    className="flex-1 max-w-xs rounded-lg px-3 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={totpBusy}
+                    className="rounded-lg px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    Disable My 2FA
+                  </button>
+                </form>
+              </div>
             )}
           </div>
         )}

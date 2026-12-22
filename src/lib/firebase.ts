@@ -228,13 +228,7 @@ export async function saveOrderToFirestore(order: OrderReceipt): Promise<void> {
         160
       ),
       paymentMethod: order.paymentMethod === 'cash' ? 'cash' : 'mpesa',
-      paymentStatus: order.paymentStatus ?? 'pending',
-      ...(order.mpesaReceiptNumber
-        ? { mpesaReceiptNumber: clampStr(order.mpesaReceiptNumber, 40) }
-        : {}),
-      ...(order.paymentMessage
-        ? { paymentMessage: clampStr(order.paymentMessage, 240) }
-        : {}),
+      paymentStatus: 'pending',
       items: cleanItems,
       subtotalKes: Math.max(0, Number(order.subtotalKes) || 0),
       deliveryFeeKes: Math.max(0, Number(order.deliveryFeeKes) || 0),

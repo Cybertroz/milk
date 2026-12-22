@@ -6,11 +6,9 @@ import {
   Lock,
   LogOut,
   Mail,
-  Sparkles,
 } from 'lucide-react';
 import type { AuthUser } from '../types/dairy';
 import {
-  deriveDisplayNameFromEmail,
   sanitizeAndValidateEmail,
   sanitizeTextInput,
 } from '../utils/security';
@@ -37,8 +35,6 @@ export function EmailSignInPanel({
   const [emailInput, setEmailInput] = useState(authUser?.email ?? '');
   const [verifiedTargetEmail, setVerifiedTargetEmail] = useState('');
   const [codeInput, setCodeInput] = useState('');
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
-  const [isStaticFallback, setIsStaticFallback] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -92,23 +88,13 @@ export function EmailSignInPanel({
 
       const contentType = res.headers.get('content-type') ?? '';
       if (!contentType.includes('application/json')) {
-        // Graceful preview fallback when hosted purely statically without Express
-        const buf = new Uint32Array(1);
-        const fallbackCode =
-          typeof window !== 'undefined' && window.crypto?.getRandomValues
-            ? String(100000 + (window.crypto.getRandomValues(buf)[0] % 900000))
-            : String(100000 + (Date.now() % 900000));
-        setVerifiedTargetEmail(cleanEmail);
-        setPreviewCode(fallbackCode);
-        setIsStaticFallback(true);
-        setStep('code');
+        setError('Email sign-in is unavailable right now. Please sign in with Google.');
         return;
       }
 
       const data = (await res.json()) as {
         ok?: boolean;
         email?: string;
-        previewCode?: string;
         error?: string;
       };
       if (!res.ok || !data.ok) {
@@ -117,8 +103,6 @@ export function EmailSignInPanel({
       }
 
       setVerifiedTargetEmail(data.email ?? cleanEmail);
-      setPreviewCode(data.previewCode ?? null);
-      setIsStaticFallback(false);
       setCodeInput('');
       setStep('code');
     } catch {
@@ -138,20 +122,6 @@ export function EmailSignInPanel({
     setError('');
     setBusy(true);
     try {
-      if (isStaticFallback) {
-        if (previewCode && cleanCode !== previewCode) {
-          setError('Verification code did not match. Tap "Use Preview Code" or try again.');
-          return;
-        }
-        onSignedIn({
-          email: verifiedTargetEmail,
-          displayName: deriveDisplayNameFromEmail(verifiedTargetEmail),
-          signedInAt: new Date().toISOString(),
-          verified: true,
-        });
-        return;
-      }
-
       const res = await fetch(resolveApiUrl('/api/auth/verify-code'), {
         method: 'POST',
         credentials: 'same-origin',
@@ -164,12 +134,7 @@ export function EmailSignInPanel({
 
       const contentType = res.headers.get('content-type') ?? '';
       if (!contentType.includes('application/json')) {
-        onSignedIn({
-          email: verifiedTargetEmail,
-          displayName: deriveDisplayNameFromEmail(verifiedTargetEmail),
-          signedInAt: new Date().toISOString(),
-          verified: true,
-        });
+        setError('Verification service is unavailable right now. Please sign in with Google.');
         return;
       }
 
@@ -283,7 +248,6 @@ export function EmailSignInPanel({
               onClick={() => {
                 setStep('email');
                 setCodeInput('');
-                setPreviewCode(null);
                 setError('');
               }}
               className="text-[11px] font-bold text-[#0a74b5] hover:text-[#0d2433] uppercase tracking-wider cursor-pointer"
@@ -291,38 +255,6 @@ export function EmailSignInPanel({
               Change email
             </button>
           </div>
-
-          {previewCode && (
-            <div
-              data-testid="preview-otp-banner"
-              className="bg-white border border-[#27a8ec] p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-            >
-              <div className="flex items-center gap-1.5 text-[#0d2433]">
-                <Sparkles className="w-3.5 h-3.5 text-[#0a74b5] shrink-0" aria-hidden="true" />
-                <span>
-                  Preview code:{' '}
-                  <strong
-                    data-testid="preview-otp-code"
-                    className="font-black tracking-widest text-[#0a74b5] tabular-nums"
-                  >
-                    {previewCode}
-                  </strong>
-                </span>
-              </div>
-              <button
-                type="button"
-                data-testid="autofill-otp-btn"
-                disabled={busy}
-                onClick={() => {
-                  setCodeInput(previewCode);
-                  void submitCodeVerification(previewCode);
-                }}
-                className="bg-[#0a74b5] hover:bg-[#0d2433] text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1.5 cursor-pointer transition-colors"
-              >
-                Use &amp; Verify Now
-              </button>
-            </div>
-          )}
 
           <div>
             <label

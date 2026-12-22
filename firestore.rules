@@ -52,6 +52,16 @@ service cloud.firestore {
       return val is string && val.size() >= 5 && val.size() <= 160 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
     }
 
+    function isValidOrderLineItem(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'size', 'quantity', 'lineTotalKes'])
+        && item.keys().hasOnly(['name', 'size', 'quantity', 'lineTotalKes'])
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 120
+        && item.size is string && item.size.size() >= 2 && item.size.size() <= 16
+        && item.quantity is int && item.quantity >= 1 && item.quantity <= 200
+        && item.lineTotalKes is number && item.lineTotalKes >= 0 && item.lineTotalKes <= 10000000;
+    }
+
     // 3. Entity Validation Blueprints (called on BOTH create & update)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
@@ -67,6 +77,8 @@ service cloud.firestore {
     }
 
     function isValidOrderRecord(data) {
+      // Firestore Rules cannot loop over arrays; we bound length and validate first/last items.
+      // Full line-item pricing, promo discounts, and M-Pesa settlement are enforced server-side.
       return data.keys().hasAll([
           'orderNumber', 'uid', 'customerName', 'customerEmail', 'phone', 'address',
           'deliveryZoneId', 'deliveryZoneLabel', 'deliveryWindowId', 'deliveryWindowLabel',
@@ -97,16 +109,12 @@ service cloud.firestore {
         && (!('mpesaReceiptNumber' in data) || (data.mpesaReceiptNumber is string && data.mpesaReceiptNumber.size() <= 40))
         && (!('paymentMessage' in data) || (data.paymentMessage is string && data.paymentMessage.size() <= 240))
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 25
-        && data.items[0] is map
-        && data.items[0].keys().hasAll(['name', 'size', 'quantity', 'lineTotalKes'])
-        && data.items[0].keys().hasOnly(['name', 'size', 'quantity', 'lineTotalKes'])
-        && data.items[0].name is string && data.items[0].name.size() >= 1 && data.items[0].name.size() <= 120
-        && data.items[0].size is string && data.items[0].size.size() >= 2 && data.items[0].size.size() <= 16
-        && data.items[0].quantity is int && data.items[0].quantity >= 1 && data.items[0].quantity <= 200
-        && data.items[0].lineTotalKes is number && data.items[0].lineTotalKes >= 0
+        && isValidOrderLineItem(data.items[0])
+        && isValidOrderLineItem(data.items[data.items.size() - 1])
         && data.subtotalKes is number && data.subtotalKes >= 0 && data.subtotalKes <= 10000000
         && data.deliveryFeeKes is number && data.deliveryFeeKes >= 0 && data.deliveryFeeKes <= 100000
         && data.totalKes is number && data.totalKes >= 0 && data.totalKes <= 10000000
+        && data.totalKes <= data.subtotalKes + data.deliveryFeeKes
         && data.placedAt is string && data.placedAt.size() >= 4 && data.placedAt.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -234,18 +242,19 @@ service cloud.firestore {
         && incoming().orderNumber == orderNumber
         && incoming().uid == request.auth.uid
         && incoming().status == 'confirmed'
+        && incoming().paymentStatus == 'pending'
+        && !('mpesaReceiptNumber' in incoming())
+        && !('paymentMessage' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(orderNumber)
         && isValidOrderRecord(incoming())
+        && isAdmin()
         && incoming().orderNumber == existing().orderNumber
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'estimatedDelivery', 'paymentStatus', 'mpesaReceiptNumber', 'paymentMessage', 'updatedAt'])) ||
-          (isOwner(existing().uid) && existing().status != 'delivered' && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'mpesaReceiptNumber', 'paymentMessage', 'updatedAt']))
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'estimatedDelivery', 'paymentStatus', 'mpesaReceiptNumber', 'paymentMessage', 'updatedAt']);
       allow delete: if false;
     }
 

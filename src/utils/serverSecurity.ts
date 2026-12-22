@@ -147,11 +147,26 @@ export class SlidingWindowRateLimiter {
   }
 }
 
+export function isPreviewHost(hostHeader: unknown): boolean {
+  if (typeof hostHeader !== 'string') return false;
+  const host = hostHeader.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  if (!host) return false;
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.startsWith('ais-dev-') ||
+    host.startsWith('ais-pre-') ||
+    host.endsWith('.run.app') ||
+    host.endsWith('.aistudio.google.com')
+  );
+}
+
 export function buildSecurityHeaders(options: {
   isDev: boolean;
   isHttps: boolean;
+  allowStandaloneFrameDeny?: boolean;
 }): Record<string, string> {
-  // Keeps AI Studio iframe embedding intact (omits X-Frame-Options & restrictive frame-ancestors).
+  // Preserves AI Studio preview iframe embedding; enforces clickjacking defense on standalone production hosts.
   const scriptSrc = options.isDev
     ? "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com"
     : "script-src 'self' https://apis.google.com https://accounts.google.com";
@@ -159,7 +174,7 @@ export function buildSecurityHeaders(options: {
     ? "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
     : "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com";
 
-  const csp = [
+  const cspParts = [
     "default-src 'self'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
@@ -171,7 +186,11 @@ export function buildSecurityHeaders(options: {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' https://wa.me",
-  ].join('; ');
+  ];
+  if (options.allowStandaloneFrameDeny) {
+    cspParts.push("frame-ancestors 'none'");
+  }
+  const csp = cspParts.join('; ');
 
   const headers: Record<string, string> = {
     'Content-Security-Policy': csp,
@@ -183,6 +202,10 @@ export function buildSecurityHeaders(options: {
     'X-Permitted-Cross-Domain-Policies': 'none',
     'Cross-Origin-Resource-Policy': 'cross-origin',
   };
+
+  if (options.allowStandaloneFrameDeny) {
+    headers['X-Frame-Options'] = 'DENY';
+  }
 
   if (options.isHttps) {
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
@@ -281,17 +304,24 @@ export interface SignedSessionPayload {
   email: string;
   displayName: string;
   signedInAt: string;
+  authMethod?: 'email-otp' | 'google';
   exp: number;
 }
 
 export function createSignedEmailSessionToken(
-  user: { email: string; displayName: string; signedInAt: string },
+  user: {
+    email: string;
+    displayName: string;
+    signedInAt: string;
+    authMethod?: 'email-otp' | 'google';
+  },
   now = Date.now()
 ): string {
   const payloadObj: SignedSessionPayload = {
     email: user.email,
     displayName: user.displayName,
     signedInAt: user.signedInAt,
+    authMethod: user.authMethod === 'google' ? 'google' : 'email-otp',
     exp: now + SESSION_TTL_MS,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
@@ -342,6 +372,7 @@ export function verifySignedEmailSessionToken(
       email: parsed.email,
       displayName: parsed.displayName,
       signedInAt: parsed.signedInAt,
+      authMethod: parsed.authMethod === 'google' ? 'google' : 'email-otp',
       exp: parsed.exp,
     };
   } catch {
@@ -390,14 +421,18 @@ export function createSignedAdminSessionToken(
   actor: string,
   now = Date.now(),
   adminRole: AdminRole = 'owner',
-  userKey?: string
+  userKey?: string,
+  sessionVersion = 1
 ): string {
   const cleanUserKey = (userKey || actor).trim();
+  const safeVersion = Number.isInteger(sessionVersion) && sessionVersion >= 1 ? sessionVersion : 1;
   const payloadObj = {
     role: 'dispatch_admin',
     adminRole,
     actor,
     userKey: cleanUserKey,
+    sv: safeVersion,
+    iat: now,
     exp: now + 12 * 60 * 60_000,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
@@ -411,7 +446,7 @@ export function createSignedAdminSessionToken(
 export function verifySignedAdminSessionToken(
   token: unknown,
   now = Date.now()
-): { actor: string; userKey: string; exp: number; role: AdminRole } | null {
+): { actor: string; userKey: string; exp: number; iat: number; sv: number; role: AdminRole } | null {
   if (typeof token !== 'string') return null;
   const trimmed = token.trim();
   const dotIdx = trimmed.indexOf('.');
@@ -432,7 +467,15 @@ export function verifySignedAdminSessionToken(
   try {
     const parsed = JSON.parse(
       Buffer.from(payloadB64, 'base64url').toString('utf8')
-    ) as { role?: string; adminRole?: string; actor?: string; userKey?: string; exp?: number };
+    ) as {
+      role?: string;
+      adminRole?: string;
+      actor?: string;
+      userKey?: string;
+      exp?: number;
+      iat?: number;
+      sv?: number;
+    };
     if (
       parsed.role !== 'dispatch_admin' ||
       typeof parsed.actor !== 'string' ||
@@ -452,7 +495,15 @@ export function verifySignedAdminSessionToken(
       typeof parsed.userKey === 'string' && parsed.userKey.trim()
         ? parsed.userKey.trim()
         : parsed.actor.trim();
-    return { actor: parsed.actor.trim(), userKey, exp: parsed.exp, role: adminRole };
+    const sv =
+      typeof parsed.sv === 'number' && Number.isInteger(parsed.sv) && parsed.sv >= 1
+        ? parsed.sv
+        : 1;
+    const iat =
+      typeof parsed.iat === 'number' && Number.isFinite(parsed.iat)
+        ? parsed.iat
+        : 0;
+    return { actor: parsed.actor.trim(), userKey, exp: parsed.exp, iat, sv, role: adminRole };
   } catch {
     return null;
   }

@@ -62,6 +62,7 @@ import {
   generateSecureOrderNumber,
   generateSecureQuoteNumber,
   hashAdminPasscode,
+  isPreviewHost,
   parseCookiesHeader,
   timingSafeEqualAscii,
   toPublicOrderReceipt,
@@ -165,6 +166,7 @@ interface StoredCpanelUserRecord {
   createdAt: string;
   createdBy: string;
   lastLoginAt?: string;
+  sessionVersion?: number;
 }
 
 interface StoreData {
@@ -178,6 +180,9 @@ interface StoreData {
   cpanelUsers?: StoredCpanelUserRecord[];
   adminCredentialHash?: string;
   dispatcherCredentialHash?: string;
+  ownerSessionVersion?: number;
+  dispatcherSessionVersion?: number;
+  userSessionVersions?: Record<string, number>;
   siteContent?: SiteEditableContent;
 }
 
@@ -205,6 +210,113 @@ let cachedVaultTotpEnabled = false;
 let cachedVaultTotpUserKeys = new Set<string>();
 const INTEGRATIONS_CACHE_MS = 10_000;
 
+interface AuthStateCache {
+  ownerSessionVersion: number;
+  dispatcherSessionVersion: number;
+  userSessionVersions: Record<string, number>;
+  usersById: Map<string, { active: boolean; role: AdminRole; sessionVersion: number }>;
+  hydratedAt: number;
+}
+
+let cachedAuthState: AuthStateCache = {
+  ownerSessionVersion: 1,
+  dispatcherSessionVersion: 1,
+  userSessionVersions: {},
+  usersById: new Map(),
+  hydratedAt: 0,
+};
+
+function syncAuthStateCache(store: StoreData): void {
+  const usersById = new Map<string, { active: boolean; role: AdminRole; sessionVersion: number }>();
+  for (const u of store.cpanelUsers ?? []) {
+    usersById.set(u.id, {
+      active: Boolean(u.active),
+      role: u.role,
+      sessionVersion: Number.isInteger(u.sessionVersion) && (u.sessionVersion ?? 0) >= 1 ? (u.sessionVersion as number) : 1,
+    });
+  }
+  const userSessionVersions: Record<string, number> = {};
+  if (store.userSessionVersions && typeof store.userSessionVersions === 'object') {
+    for (const [k, v] of Object.entries(store.userSessionVersions)) {
+      if (typeof v === 'number' && Number.isInteger(v) && v >= 1) {
+        userSessionVersions[k] = v;
+      }
+    }
+  }
+  cachedAuthState = {
+    ownerSessionVersion:
+      typeof store.ownerSessionVersion === 'number' && Number.isInteger(store.ownerSessionVersion) && store.ownerSessionVersion >= 1
+        ? store.ownerSessionVersion
+        : 1,
+    dispatcherSessionVersion:
+      typeof store.dispatcherSessionVersion === 'number' && Number.isInteger(store.dispatcherSessionVersion) && store.dispatcherSessionVersion >= 1
+        ? store.dispatcherSessionVersion
+        : 1,
+    userSessionVersions,
+    usersById,
+    hydratedAt: Date.now(),
+  };
+}
+
+function getCurrentSessionVersionForUser(userKey: string, store?: StoreData): number {
+  const cleanKey = userKey.trim();
+  const normKey = normalizeTotpUserKey(cleanKey);
+  if (store) {
+    if (cleanKey === 'owner-admin' || normKey === 'owner-admin') {
+      return typeof store.ownerSessionVersion === 'number' && store.ownerSessionVersion >= 1
+        ? store.ownerSessionVersion
+        : 1;
+    }
+    if (cleanKey === 'dispatch-staff' || normKey === 'dispatch-staff') {
+      return typeof store.dispatcherSessionVersion === 'number' && store.dispatcherSessionVersion >= 1
+        ? store.dispatcherSessionVersion
+        : 1;
+    }
+    const found = (store.cpanelUsers ?? []).find((u) => u.id === cleanKey);
+    if (found) {
+      return typeof found.sessionVersion === 'number' && found.sessionVersion >= 1
+        ? found.sessionVersion
+        : 1;
+    }
+    const mapVer = store.userSessionVersions?.[normKey];
+    return typeof mapVer === 'number' && mapVer >= 1 ? mapVer : 1;
+  }
+  if (cleanKey === 'owner-admin' || normKey === 'owner-admin') {
+    return cachedAuthState.ownerSessionVersion;
+  }
+  if (cleanKey === 'dispatch-staff' || normKey === 'dispatch-staff') {
+    return cachedAuthState.dispatcherSessionVersion;
+  }
+  const userState = cachedAuthState.usersById.get(cleanKey);
+  if (userState) return userState.sessionVersion;
+  return cachedAuthState.userSessionVersions[normKey] ?? 1;
+}
+
+function bumpUserSessionVersion(store: StoreData, userKey: string): number {
+  const cleanKey = userKey.trim();
+  const normKey = normalizeTotpUserKey(cleanKey);
+  if (cleanKey === 'owner-admin' || normKey === 'owner-admin') {
+    const next = (store.ownerSessionVersion ?? 1) + 1;
+    store.ownerSessionVersion = next;
+    return next;
+  }
+  if (cleanKey === 'dispatch-staff' || normKey === 'dispatch-staff') {
+    const next = (store.dispatcherSessionVersion ?? 1) + 1;
+    store.dispatcherSessionVersion = next;
+    return next;
+  }
+  const found = (store.cpanelUsers ?? []).find((u) => u.id === cleanKey);
+  if (found) {
+    const next = (found.sessionVersion ?? 1) + 1;
+    found.sessionVersion = next;
+    return next;
+  }
+  if (!store.userSessionVersions) store.userSessionVersions = {};
+  const next = (store.userSessionVersions[normKey] ?? 1) + 1;
+  store.userSessionVersions[normKey] = next;
+  return next;
+}
+
 async function getSavedIntegrations(forceRefresh = false): Promise<StoredIntegrationsConfig> {
   const now = Date.now();
   if (!forceRefresh && cachedIntegrations && now - cachedIntegrationsAt < INTEGRATIONS_CACHE_MS) {
@@ -224,15 +336,6 @@ async function getSavedIntegrations(forceRefresh = false): Promise<StoredIntegra
   }
   cachedVaultTotpUserKeys = nextKeys;
   return loaded;
-}
-
-function isCmdTotpActiveForUserSync(userKey: string, allowLegacyOwnerFallback: boolean): boolean {
-  const cleanKey = normalizeTotpUserKey(userKey);
-  if (cachedVaultTotpUserKeys.has(cleanKey)) return true;
-  if (allowLegacyOwnerFallback) {
-    return Boolean(process.env.CMD_TOTP_SECRET?.trim()) || cachedVaultTotpEnabled;
-  }
-  return false;
 }
 
 function invalidateIntegrationsCache(): void {
@@ -277,6 +380,26 @@ const authLimiter = new SlidingWindowRateLimiter({
 const adminLoginLimiter = new SlidingWindowRateLimiter({
   windowMs: 15 * 60_000,
   maxRequests: 6,
+});
+
+const otpRequestEmailLimiter = new SlidingWindowRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 5,
+});
+
+const otpVerifyEmailLimiter = new SlidingWindowRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 10,
+});
+
+const adminLoginUserLimiter = new SlidingWindowRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 8,
+});
+
+const promoCodeLimiter = new SlidingWindowRateLimiter({
+  windowMs: 5 * 60_000,
+  maxRequests: 12,
 });
 
 const ADMIN_LOGIN_FAILURE_DELAY_MS = 250;
@@ -360,7 +483,14 @@ function verifyMutationOrigin(req: Request): boolean {
       return false;
     }
   }
-  return true;
+  // Reject missing Origin/Referer on cookie-authenticated or browser mutations
+  // unless an explicit non-cookie auth header is attached.
+  const authHeader = (req.get('authorization') || '').trim();
+  const adminToken = (req.get('x-admin-token') || '').trim();
+  if (authHeader.toLowerCase().startsWith('bearer ') || adminToken.length > 0) {
+    return true;
+  }
+  return false;
 }
 
 let writeChain: Promise<void> = Promise.resolve();
@@ -387,6 +517,22 @@ async function ensureStoreFile(): Promise<StoreData> {
         typeof parsed.dispatcherCredentialHash === 'string'
           ? parsed.dispatcherCredentialHash
           : undefined,
+      ownerSessionVersion:
+        typeof parsed.ownerSessionVersion === 'number' &&
+        Number.isInteger(parsed.ownerSessionVersion) &&
+        parsed.ownerSessionVersion >= 1
+          ? parsed.ownerSessionVersion
+          : 1,
+      dispatcherSessionVersion:
+        typeof parsed.dispatcherSessionVersion === 'number' &&
+        Number.isInteger(parsed.dispatcherSessionVersion) &&
+        parsed.dispatcherSessionVersion >= 1
+          ? parsed.dispatcherSessionVersion
+          : 1,
+      userSessionVersions:
+        parsed.userSessionVersions && typeof parsed.userSessionVersions === 'object'
+          ? parsed.userSessionVersions
+          : {},
       siteContent:
         parsed.siteContent && typeof parsed.siteContent === 'object'
           ? sanitizeSiteContentInput(parsed.siteContent)
@@ -516,6 +662,7 @@ function updateStore<T>(mutator: (data: StoreData) => T | Promise<T>): Promise<T
     const data = await ensureStoreFile();
     const result = await mutator(data);
     await atomicWriteJson(STORE_PATH, data);
+    syncAuthStateCache(data);
     return result;
   });
   writeChain = nextRun.then(
@@ -623,9 +770,12 @@ app.use(
 app.use((req, res, next) => {
   const isHttps =
     req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const reqHost = req.get('x-forwarded-host') || req.get('host') || '';
+  const allowStandaloneFrameDeny = isProd && !isPreviewHost(reqHost);
   const secHeaders = buildSecurityHeaders({
     isDev: !isProd,
     isHttps,
+    allowStandaloneFrameDeny,
   });
   for (const [name, value] of Object.entries(secHeaders)) {
     res.setHeader(name, value);
@@ -677,10 +827,11 @@ app.use((req, res, next) => {
   return next();
 });
 
-// Keep encrypted integrations & Google Authenticator state hydrated across cold starts
+// Keep encrypted integrations, auth revocation state & Google Authenticator state hydrated across cold starts
 app.use('/api/admin', async (_req, _res, next) => {
   try {
-    await getSavedIntegrations();
+    const [, store] = await Promise.all([getSavedIntegrations(), readStore()]);
+    syncAuthStateCache(store);
   } catch {
     // Non-fatal fallback to env vars
   }
@@ -872,6 +1023,14 @@ app.post(
       if (!cleanCode) {
         return res.status(400).json({ valid: false, message: 'Enter a promo code.' });
       }
+      const codeRateCheck = promoCodeLimiter.check(`${getClientIp(req)}:${cleanCode}`);
+      if (!codeRateCheck.allowed) {
+        res.setHeader('Retry-After', String(codeRateCheck.retryAfterSeconds));
+        return res.status(429).json({
+          valid: false,
+          message: 'Too many promo checks. Please wait a moment and try again.',
+        });
+      }
       const store = await readStore();
       const liveCatalog = getVisibleProducts(store.siteContent);
       const allowedIds = new Set(liveCatalog.map((p) => p.id));
@@ -990,7 +1149,7 @@ app.get('/api/auth/me', (req, res) => {
   return res.json({ authenticated: true, user });
 });
 
-// Request a 6-digit email verification code (sends real email when SMTP is configured)
+// Request a 6-digit email verification code (fails closed if SMTP is unavailable; never leaks codes in responses)
 app.post(
   '/api/auth/request-code',
   enforceRateLimit(authLimiter),
@@ -1007,8 +1166,23 @@ app.post(
         .json({ error: 'Please enter a valid email address.' });
     }
 
-    const { code, expiresInMinutes } = emailOtpStore.issue(cleanEmail);
+    const emailRateCheck = otpRequestEmailLimiter.check(cleanEmail.toLowerCase());
+    if (!emailRateCheck.allowed) {
+      res.setHeader('Retry-After', String(emailRateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Too many verification codes requested for this email. Please wait and try again.',
+      });
+    }
+
     const runtimeEnv = await getRuntimeEnv();
+    const smtpConfig = resolveSmtpConfig(runtimeEnv);
+    if (!smtpConfig.configured) {
+      return res.status(503).json({
+        error: 'Email verification is currently unavailable. Please sign in with Google or contact support.',
+      });
+    }
+
+    const { code, expiresInMinutes } = emailOtpStore.issue(cleanEmail);
     const mailResult = await sendVerificationOtpEmail(
       cleanEmail,
       code,
@@ -1016,18 +1190,22 @@ app.post(
       runtimeEnv
     );
 
+    if (!mailResult.sent) {
+      return res.status(503).json({
+        error: 'We could not deliver your verification code right now. Please try Google sign-in or retry shortly.',
+      });
+    }
+
     return res.json({
       ok: true,
       email: cleanEmail,
       expiresInMinutes,
-      emailSent: mailResult.sent,
-      previewMode: !mailResult.sent,
-      ...(mailResult.sent ? {} : { previewCode: code }),
+      emailSent: true,
     });
   }
 );
 
-// Verify 6-digit email code & issue signed session
+// Verify 6-digit email code & issue signed session (customer scope only; never grants admin access)
 app.post(
   '/api/auth/verify-code',
   enforceRateLimit(authLimiter),
@@ -1041,6 +1219,13 @@ app.post(
     if (!cleanEmail) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
+    const emailVerifyRateCheck = otpVerifyEmailLimiter.check(cleanEmail.toLowerCase());
+    if (!emailVerifyRateCheck.allowed) {
+      res.setHeader('Retry-After', String(emailVerifyRateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Too many verification attempts for this email. Please wait and try again.',
+      });
+    }
     const rawCode = sanitizeTextInput(body.code, 12);
     const check = emailOtpStore.verify(cleanEmail, rawCode);
     if (!check.ok) {
@@ -1052,6 +1237,7 @@ app.post(
       displayName: deriveDisplayNameFromEmail(cleanEmail),
       signedInAt: new Date().toISOString(),
       verified: true,
+      authMethod: 'email-otp' as const,
     };
     const sessionToken = createSignedEmailSessionToken(user);
     const cookieAttrs = buildCookieAttributes(req, 7 * 24 * 60 * 60);
@@ -1174,7 +1360,7 @@ app.post(
 
       const { lookupToken, lookupTokenHash } = createLookupCredentials();
 
-      const receipt = await updateStore((store) => {
+      const orderResult = await updateStore((store) => {
         const liveProducts = getVisibleProducts(store.siteContent);
         const catalogList = liveProducts.length > 0 ? liveProducts : PRODUCTS;
         const currentZones = getVisibleDeliveryZones(store.siteContent);
@@ -1188,11 +1374,12 @@ app.post(
         if (cleanPromoInput) {
           const promoObj = (store.promoCodes ?? []).find((p) => p.code === cleanPromoInput);
           const ev = evaluatePromoCode(promoObj, rawSubtotal);
-          if (ev.valid && promoObj) {
-            appliedPromoCode = promoObj.code;
-            appliedDiscountKes = ev.discountKes;
-            promoObj.usedCount = (promoObj.usedCount ?? 0) + 1;
+          if (!ev.valid || !promoObj) {
+            return { promoError: ev.message || 'This promo code is no longer valid or has reached its usage limit.' };
           }
+          appliedPromoCode = promoObj.code;
+          appliedDiscountKes = ev.discountKes;
+          promoObj.usedCount = (promoObj.usedCount ?? 0) + 1;
         }
         const created = createOrderReceipt(cleanCart, cleanForm, {
           persisted: true,
@@ -1208,8 +1395,13 @@ app.post(
         if (store.orders.length > MAX_STORED_ORDERS) {
           store.orders.length = MAX_STORED_ORDERS;
         }
-        return created;
+        return { receipt: created };
       });
+
+      if ('promoError' in orderResult) {
+        return res.status(400).json({ error: orderResult.promoError });
+      }
+      const receipt = orderResult.receipt;
 
       const notified = await notifyAndPersistOrderEvent(
         receipt.orderNumber,
@@ -1654,10 +1846,13 @@ app.post(
           (p) => p.code === cleanMpesaPromo
         );
         const ev = evaluatePromoCode(promoObj, mpesaSubtotal);
-        if (ev.valid && promoObj) {
-          appliedMpesaPromoCode = promoObj.code;
-          appliedMpesaDiscount = ev.discountKes;
+        if (!ev.valid || !promoObj) {
+          return res.status(400).json({
+            error: ev.message || 'This promo code is no longer valid or has reached its usage limit.',
+          });
         }
+        appliedMpesaPromoCode = promoObj.code;
+        appliedMpesaDiscount = ev.discountKes;
       }
 
       const orderNumber = generateSecureOrderNumber();
@@ -1672,6 +1867,14 @@ app.post(
       });
 
       const mpesaConfig = resolveMpesaConfig(await getRuntimeEnv(), getRequestPublicOrigin(req));
+      if (
+        mpesaConfig.env === 'production' &&
+        (!mpesaConfig.callbackIsHttps || mpesaConfig.callbackSecretSource === 'ephemeral')
+      ) {
+        return res.status(503).json({
+          error: 'Live M-Pesa requires an HTTPS callback URL and MPESA_CALLBACK_SECRET configured in server secrets.',
+        });
+      }
       const { lookupToken, lookupTokenHash } = createLookupCredentials();
 
       let checkoutRequestId = '';
@@ -1707,14 +1910,16 @@ app.post(
             : 'Daraja credentials are not set yet—using interactive Sandbox Preview to verify STK Push.';
       }
 
-      const pendingReceipt = await updateStore((store) => {
+      const pendingResult = await updateStore((store) => {
         if (appliedMpesaPromoCode) {
           const targetPromo = (store.promoCodes ?? []).find(
             (p) => p.code === appliedMpesaPromoCode
           );
-          if (targetPromo) {
-            targetPromo.usedCount = (targetPromo.usedCount ?? 0) + 1;
+          const recheck = evaluatePromoCode(targetPromo, mpesaSubtotal);
+          if (!recheck.valid || !targetPromo) {
+            return { promoError: recheck.message || 'This promo code has reached its usage limit.' };
           }
+          targetPromo.usedCount = (targetPromo.usedCount ?? 0) + 1;
         }
         const record: StoredOrderRecord = {
           ...baseReceipt,
@@ -1729,8 +1934,13 @@ app.post(
         if (store.orders.length > MAX_STORED_ORDERS) {
           store.orders.length = MAX_STORED_ORDERS;
         }
-        return toPublicOrderReceipt(record);
+        return { receipt: toPublicOrderReceipt(record) };
       });
+
+      if ('promoError' in pendingResult) {
+        return res.status(400).json({ error: pendingResult.promoError });
+      }
+      const pendingReceipt = pendingResult.receipt;
 
       return res.status(201).json({
         ok: true,
@@ -1763,6 +1973,9 @@ app.post('/api/mpesa/callback', requireJsonBody, async (req, res) => {
 
     const runtimeEnv = await getRuntimeEnv();
     const mpesaConfig = resolveMpesaConfig(runtimeEnv, getRequestPublicOrigin(req));
+    if (mpesaConfig.env === 'production' && mpesaConfig.callbackSecretSource === 'ephemeral') {
+      return res.status(503).json({ error: 'M-Pesa callback secret is not configured.' });
+    }
     if (!verifyMpesaCallbackToken(orderNumber, req.query.sig, mpesaConfig.callbackSecret)) {
       return res.status(403).json({ error: 'Invalid callback signature.' });
     }
@@ -2514,29 +2727,34 @@ async function resolveTotpForUser(userKey: string, allowLegacyOwnerFallback: boo
 
 function extractAdminActor(
   req: Request
-): { actor: string; userKey: string; method: 'email' | 'passcode'; role: AdminRole } | null {
+): { actor: string; userKey: string; method: 'passcode'; role: AdminRole; sessionVersion: number } | null {
   const adminToken = req.get('x-admin-token');
-  if (adminToken) {
-    const verified = verifySignedAdminSessionToken(adminToken);
-    if (verified) {
-      return {
-        actor: verified.actor,
-        userKey: verified.userKey,
-        method: 'passcode',
-        role: verified.role,
-      };
+  if (!adminToken) return null;
+
+  const verified = verifySignedAdminSessionToken(adminToken);
+  if (!verified) return null;
+
+  // Check revocation state (role/passcode/active/2FA changes immediately invalidate old tokens)
+  const expectedVersion = getCurrentSessionVersionForUser(verified.userKey);
+  if (verified.sv !== expectedVersion) {
+    return null;
+  }
+
+  // Verify named staff users are still active and hold the role encoded in their token
+  const namedState = cachedAuthState.usersById.get(verified.userKey);
+  if (verified.userKey.startsWith('usr-')) {
+    if (!namedState || !namedState.active || namedState.role !== verified.role) {
+      return null;
     }
   }
 
-  const user = extractAuthenticatedUser(req);
-  if (user && user.verified && getConfiguredAdminEmails().has(user.email.toLowerCase())) {
-    const userKey = normalizeTotpUserKey(user.email);
-    if (!isCmdTotpActiveForUserSync(userKey, true)) {
-      return { actor: user.email, userKey, method: 'email', role: 'owner' };
-    }
-  }
-
-  return null;
+  return {
+    actor: verified.actor,
+    userKey: verified.userKey,
+    method: 'passcode',
+    role: verified.role,
+    sessionVersion: verified.sv,
+  };
 }
 
 app.get('/api/admin/status', enforceRateLimit(lookupLimiter), async (req, res) => {
@@ -2557,31 +2775,10 @@ app.get('/api/admin/status', enforceRateLimit(lookupLimiter), async (req, res) =
     });
   }
 
-  const user = extractAuthenticatedUser(req);
-  if (user && user.verified && getConfiguredAdminEmails().has(user.email.toLowerCase())) {
-    const userKey = normalizeTotpUserKey(user.email);
-    const emailTotp = await resolveTotpForUser(userKey, true);
-    if (emailTotp.enabled) {
-      return res.json({
-        authenticated: false,
-        needsSetup: false,
-        totpEnabled: true,
-        requiresTotp: true,
-        pendingActor: user.email,
-        userKey,
-        challengeToken: createTotpChallengeToken({
-          actor: user.email,
-          userKey,
-          role: 'owner',
-          method: 'email',
-        }),
-      });
-    }
-  }
-
   const store = await readStore();
   const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
-  const needsSetup = !hasEnvPasscode && !store.adminCredentialHash;
+  const prodClaimAllowed = !isProd || process.env.ALLOW_PROD_FIRST_RUN_CLAIM === 'true';
+  const needsSetup = prodClaimAllowed && !hasEnvPasscode && !store.adminCredentialHash;
   const ownerTotp = await resolveTotpForUser('owner-admin', true);
   return res.json({
     authenticated: false,
@@ -2590,7 +2787,7 @@ app.get('/api/admin/status', enforceRateLimit(lookupLimiter), async (req, res) =
   });
 });
 
-// One-time first-run Owner Admin passcode setup (active ONLY when ADMIN_PASSCODE env is unset and no hash exists yet)
+// One-time first-run Owner Admin passcode setup (disabled in production unless explicitly enabled via env flag)
 app.post(
   '/api/admin/claim',
   enforceRateLimit(adminLoginLimiter),
@@ -2604,6 +2801,11 @@ app.post(
         error: 'Admin passcode is managed by server environment configuration.',
       });
     }
+    if (isProd && process.env.ALLOW_PROD_FIRST_RUN_CLAIM !== 'true') {
+      return res.status(403).json({
+        error: 'First-run claiming is disabled in production. Set ADMIN_PASSCODE in your hosting environment secrets.',
+      });
+    }
     const rawPasscode = sanitizeTextInput((req.body as { passcode?: unknown })?.passcode, 128);
     if (rawPasscode.length < 8) {
       return res.status(400).json({
@@ -2611,13 +2813,15 @@ app.post(
       });
     }
 
-    const claimed = await updateStore((store) => {
-      if (store.adminCredentialHash) return false;
+    const claimResult = await updateStore((store) => {
+      if (store.adminCredentialHash) return { claimed: false as const, sv: 1 };
       store.adminCredentialHash = hashAdminPasscode(rawPasscode);
-      return true;
+      const sv = bumpUserSessionVersion(store, 'owner-admin');
+      appendAudit(store, 'owner-admin', 'claim_owner_admin', 'owner-admin', 'Initialized first-run Owner Admin passcode.');
+      return { claimed: true as const, sv };
     });
 
-    if (!claimed) {
+    if (!claimResult.claimed) {
       await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
       return res.status(409).json({
         error: 'Admin access has already been claimed. Please sign in with the existing passcode.',
@@ -2625,7 +2829,7 @@ app.post(
     }
 
     const totp = await resolveTotpForUser('owner-admin', true);
-    const token = createSignedAdminSessionToken('owner-admin', Date.now(), 'owner', 'owner-admin');
+    const token = createSignedAdminSessionToken('owner-admin', Date.now(), 'owner', 'owner-admin', claimResult.sv);
     return res.json({
       ok: true,
       adminToken: token,
@@ -2652,6 +2856,21 @@ app.post(
     if (!rawPasscode) {
       return res.status(400).json({ error: 'Enter your staff passcode.' });
     }
+
+    const accountRateKey = rawUsername ? rawUsername.toLowerCase() : '__passcode_only__';
+    const userRateCheck = adminLoginUserLimiter.check(accountRateKey);
+    if (!userRateCheck.allowed) {
+      res.setHeader('Retry-After', String(userRateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Too many sign-in attempts for this account. Please wait and try again.',
+      });
+    }
+
+    const logFailedLogin = async (targetLabel: string, reason: string) => {
+      await updateStore((s) => {
+        appendAudit(s, 'security', 'admin_login_failed', targetLabel || 'owner-admin', reason);
+      }).catch(() => {});
+    };
 
     const store = await readStore();
     const envOwnerPasscode = process.env.ADMIN_PASSCODE?.trim();
@@ -2716,11 +2935,13 @@ app.post(
         });
       }
 
+      const sessionVersion = getCurrentSessionVersionForUser(params.userKey, store);
       const token = createSignedAdminSessionToken(
         params.actor,
         Date.now(),
         params.role,
-        params.userKey
+        params.userKey,
+        sessionVersion
       );
       return res.json({
         ok: true,
@@ -2751,6 +2972,7 @@ app.post(
           });
         }
         if (!verifyAdminPasscodeHash(rawPasscode, matched.passcodeHash)) {
+          await logFailedLogin(matched.username, `Failed passcode attempt for @${matched.username}.`);
           await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
           return res.status(401).json({ error: 'Incorrect username or passcode.' });
         }
@@ -2790,6 +3012,7 @@ app.post(
         });
       }
 
+      await logFailedLogin(cleanUser || rawUsername, `Failed login attempt for unknown account.`);
       await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
       return res.status(401).json({ error: 'Incorrect username or passcode.' });
     }
@@ -2821,6 +3044,7 @@ app.post(
       });
     }
 
+    await logFailedLogin('owner-admin', 'Failed passcode-only admin login attempt.');
     await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
     return res.status(401).json({ error: 'Incorrect passcode.' });
   }
@@ -2883,6 +3107,7 @@ app.post(
       displayName: verified.name || deriveDisplayNameFromEmail(verified.email),
       signedInAt: new Date().toISOString(),
       verified: true,
+      authMethod: 'google' as const,
     };
     const sessionToken = createSignedEmailSessionToken(user);
     const cookieAttrs = buildCookieAttributes(req, 7 * 24 * 60 * 60);
@@ -2917,7 +3142,8 @@ app.post(
       });
     }
 
-    const adminToken = createSignedAdminSessionToken(actor, Date.now(), role, userKey);
+    const sessionVersion = getCurrentSessionVersionForUser(userKey, store);
+    const adminToken = createSignedAdminSessionToken(actor, Date.now(), role, userKey, sessionVersion);
     return res.json({
       ok: true,
       adminToken,
@@ -2991,11 +3217,13 @@ app.post(
           `Unlocked cPanel (${challenge.role}) using a single-use backup recovery code (${consumed.remainingHashes.length} remaining).`
         );
       });
+      const recSessionVer = getCurrentSessionVersionForUser(userKey);
       const adminToken = createSignedAdminSessionToken(
         challenge.actor,
         Date.now(),
         challenge.role,
-        userKey
+        userKey,
+        recSessionVer
       );
       return res.json({
         ok: true,
@@ -3013,6 +3241,9 @@ app.post(
       windowSteps: 1,
     });
     if (!verifyRes.valid || verifyRes.matchedStep === null) {
+      await updateStore((s) => {
+        appendAudit(s, 'security', 'admin_totp_failed', userKey, `Failed 2FA verification attempt for ${challenge.actor}.`);
+      }).catch(() => {});
       await sleepMs(ADMIN_LOGIN_FAILURE_DELAY_MS);
       return res.status(401).json({
         error: verifyRes.replayed
@@ -3031,11 +3262,13 @@ app.post(
     await writeEncryptedIntegrations(DATA_DIR, saved);
     invalidateIntegrationsCache();
 
+    const sessionVer = getCurrentSessionVersionForUser(userKey);
     const adminToken = createSignedAdminSessionToken(
       challenge.actor,
       Date.now(),
       challenge.role,
-      userKey
+      userKey,
+      sessionVer
     );
     return res.json({
       ok: true,
@@ -3091,19 +3324,65 @@ app.post(
           'Limuru Dairy cPanel',
         60
       ) || 'Limuru Dairy cPanel';
-    const secretBase32 = generateTotpSecretBase32();
+    const currentCode = sanitizeTextInput((req.body as { currentCode?: unknown })?.currentCode, 24);
     const saved = await getSavedIntegrations(true);
     if (!saved.totpUsers) saved.totpUsers = {};
 
+    // Step-up check: require current 6-digit TOTP code or recovery code before replacing an active 2FA secret
+    const activeTotp = await resolveTotpForUser(userKey, allowLegacy);
+    let pendingReauthAt: number | undefined;
+    if (activeTotp.enabled && activeTotp.secret) {
+      if (!currentCode) {
+        return res.status(403).json({
+          error: 'Enter your current 6-digit Authenticator code or backup recovery code to replace your existing 2FA key.',
+          requiresStepUp: true,
+        });
+      }
+      const totpCheck = verifyTotpCode(activeTotp.secret, currentCode, {
+        lastUsedStep: activeTotp.lastUsedStep,
+        windowSteps: 1,
+      });
+      const recCheck = totpCheck.valid
+        ? { matched: false, remainingHashes: activeTotp.recoveryHashes }
+        : verifyAndConsumeRecoveryCode(currentCode, activeTotp.recoveryHashes);
+      if (!totpCheck.valid && !recCheck.matched) {
+        return res.status(401).json({
+          error: 'Current 6-digit Authenticator code or backup recovery code did not match.',
+          requiresStepUp: true,
+        });
+      }
+      pendingReauthAt = Date.now();
+      if (recCheck.matched) {
+        if (saved.totpUsers[userKey]) {
+          saved.totpUsers[userKey].recoveryHashes = recCheck.remainingHashes;
+        } else if (allowLegacy && saved.totp) {
+          saved.totp.recoveryHashes = recCheck.remainingHashes;
+        }
+      } else if (totpCheck.matchedStep !== null) {
+        if (saved.totpUsers[userKey]) {
+          saved.totpUsers[userKey].lastUsedStep = totpCheck.matchedStep;
+        } else if (allowLegacy && saved.totp) {
+          saved.totp.lastUsedStep = totpCheck.matchedStep;
+        }
+      }
+    }
+
+    const secretBase32 = generateTotpSecretBase32();
     const existingRec = saved.totpUsers[userKey] ?? createEmptyUserTotpRecord(issuer);
     saved.totpUsers[userKey] = {
       ...existingRec,
       pendingSecret: secretBase32,
+      ...(pendingReauthAt ? { pendingReauthAt } : {}),
       issuer,
     };
     if (userKey === 'owner-admin') {
       const legacy = saved.totp ?? { ...createEmptyUserTotpRecord(issuer), requireDispatcher: false };
-      saved.totp = { ...legacy, pendingSecret: secretBase32, issuer };
+      saved.totp = {
+        ...legacy,
+        pendingSecret: secretBase32,
+        ...(pendingReauthAt ? { pendingReauthAt } : {}),
+        issuer,
+      };
     }
     saved.updatedAt = new Date().toISOString();
     saved.updatedBy = adminActor.actor;
@@ -3150,7 +3429,7 @@ app.post(
 
     const userKey = normalizeTotpUserKey(adminActor.userKey);
     const allowLegacy = isPrimaryOwnerUserKey(userKey);
-    const body = req.body as { code?: unknown; requireDispatcher?: unknown };
+    const body = req.body as { code?: unknown; currentCode?: unknown; requireDispatcher?: unknown };
     const saved = await getSavedIntegrations(true);
     const userRec = saved.totpUsers?.[userKey];
     const pendingSecret =
@@ -3161,6 +3440,35 @@ app.post(
       return res.status(400).json({
         error: 'Start Google Authenticator setup first to generate your personal QR key.',
       });
+    }
+
+    // Require step-up verification when replacing an already-enabled 2FA secret
+    const activeTotp = await resolveTotpForUser(userKey, allowLegacy);
+    if (activeTotp.enabled && activeTotp.secret) {
+      const reauthAt =
+        userRec?.pendingReauthAt ??
+        (userKey === 'owner-admin' ? saved.totp?.pendingReauthAt : undefined) ??
+        0;
+      const reauthFresh = reauthAt > 0 && Date.now() - reauthAt <= 10 * 60_000;
+      if (!reauthFresh) {
+        const currentCode = sanitizeTextInput(body.currentCode, 24);
+        const stepCheck = currentCode
+          ? verifyTotpCode(activeTotp.secret, currentCode, {
+              lastUsedStep: activeTotp.lastUsedStep,
+              windowSteps: 1,
+            })
+          : { valid: false, matchedStep: null };
+        const recStepCheck =
+          !stepCheck.valid && currentCode
+            ? verifyAndConsumeRecoveryCode(currentCode, activeTotp.recoveryHashes)
+            : { matched: false };
+        if (!stepCheck.valid && !recStepCheck.matched) {
+          return res.status(403).json({
+            error: 'Re-verify with your current Authenticator code before replacing your active 2FA secret.',
+            requiresStepUp: true,
+          });
+        }
+      }
     }
 
     const verification = verifyTotpCode(pendingSecret, body.code, { windowSteps: 1 });
@@ -3176,6 +3484,7 @@ app.post(
       enabled: true,
       secret: pendingSecret,
       pendingSecret: '',
+      pendingReauthAt: undefined,
       issuer: userRec?.issuer || 'Limuru Dairy cPanel',
       requireDispatcher:
         adminActor.role === 'owner'
@@ -3198,18 +3507,29 @@ app.post(
     invalidateIntegrationsCache();
     cachedVaultTotpUserKeys.add(userKey);
 
-    await updateStore((store) => {
+    // Revoke all previously issued sessions for this user and issue a fresh token for the current session
+    const nextSessionVer = await updateStore((store) => {
+      const sv = bumpUserSessionVersion(store, adminActor.userKey);
       appendAudit(
         store,
         adminActor.actor,
-        'enable_totp_2fa',
+        activeTotp.enabled ? 'rotate_totp_2fa' : 'enable_totp_2fa',
         userKey,
-        `Enabled personal Google Authenticator 2FA for ${adminActor.actor} (${adminActor.role}).`
+        `${activeTotp.enabled ? 'Rotated' : 'Enabled'} personal Google Authenticator 2FA for ${adminActor.actor} (${adminActor.role}) and revoked older sessions.`
       );
+      return sv;
     });
+    const refreshedAdminToken = createSignedAdminSessionToken(
+      adminActor.actor,
+      Date.now(),
+      adminActor.role,
+      adminActor.userKey,
+      nextSessionVer
+    );
 
     return res.json({
       ok: true,
+      adminToken: refreshedAdminToken,
       recoveryCodes,
       totp: maskUserTotpStatus(saved, userKey, allowLegacy, process.env),
     });
@@ -3272,18 +3592,28 @@ app.post(
     invalidateIntegrationsCache();
     cachedVaultTotpUserKeys.delete(userKey);
 
-    await updateStore((store) => {
+    const nextSessionVer = await updateStore((store) => {
+      const sv = bumpUserSessionVersion(store, adminActor.userKey);
       appendAudit(
         store,
         adminActor.actor,
         'disable_totp_2fa',
         userKey,
-        `Disabled personal Google Authenticator 2FA for ${adminActor.actor}.`
+        `Disabled personal Google Authenticator 2FA for ${adminActor.actor} and revoked older sessions.`
       );
+      return sv;
     });
+    const refreshedAdminToken = createSignedAdminSessionToken(
+      adminActor.actor,
+      Date.now(),
+      adminActor.role,
+      adminActor.userKey,
+      nextSessionVer
+    );
 
     return res.json({
       ok: true,
+      adminToken: refreshedAdminToken,
       totp: maskUserTotpStatus(saved, userKey, allowLegacy, process.env),
     });
   }
@@ -3500,22 +3830,30 @@ app.patch(
           target.email = validEmail;
         }
       }
+      let shouldRevokeSessions = Boolean(body.resetTotp);
       if (
         body.role === 'owner' ||
         body.role === 'tracker' ||
         body.role === 'sales' ||
         body.role === 'dispatcher'
       ) {
+        if (target.role !== body.role) shouldRevokeSessions = true;
         target.role = body.role;
       }
       if (typeof body.active === 'boolean') {
+        if (target.active !== body.active) shouldRevokeSessions = true;
         target.active = body.active;
       }
       if (typeof body.requireTotp === 'boolean') {
+        if (target.requireTotp !== body.requireTotp) shouldRevokeSessions = true;
         target.requireTotp = body.requireTotp;
       }
       if (typeof body.passcode === 'string' && sanitizeTextInput(body.passcode, 128).length >= 8) {
         target.passcodeHash = hashAdminPasscode(sanitizeTextInput(body.passcode, 128));
+        shouldRevokeSessions = true;
+      }
+      if (shouldRevokeSessions) {
+        target.sessionVersion = (target.sessionVersion ?? 1) + 1;
       }
       appendAudit(
         store,
@@ -4338,7 +4676,8 @@ app.put(
     if (body.clearDispatcher === true) {
       await updateStore((store) => {
         delete store.dispatcherCredentialHash;
-        appendAudit(store, adminActor.actor, 'clear_dispatcher_passcode', 'staff-access', 'Removed Dispatch Staff passcode.');
+        bumpUserSessionVersion(store, 'dispatch-staff');
+        appendAudit(store, adminActor.actor, 'clear_dispatcher_passcode', 'staff-access', 'Removed Dispatch Staff passcode and revoked dispatcher sessions.');
       });
       return res.json({ ok: true, dispatcherConfigured: false, dispatcherSource: 'none' });
     }
@@ -4366,12 +4705,13 @@ app.put(
     }
     await updateStore((store) => {
       store.dispatcherCredentialHash = hashAdminPasscode(nextPasscode);
+      bumpUserSessionVersion(store, 'dispatch-staff');
       appendAudit(
         store,
         adminActor.actor,
         'set_dispatcher_passcode',
         'staff-access',
-        'Set/rotated Dispatch Staff passcode (scrypt-hashed).'
+        'Set/rotated Dispatch Staff passcode (scrypt-hashed) and revoked prior dispatcher sessions.'
       );
     });
     return res.json({ ok: true, dispatcherConfigured: true, dispatcherSource: 'cpanel' });

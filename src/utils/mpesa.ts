@@ -18,6 +18,8 @@ export interface MpesaRuntimeConfig {
   transactionType: MpesaTransactionType;
   callbackBaseUrl: string;
   callbackSecret: string;
+  callbackIsHttps: boolean;
+  callbackSecretSource: 'env' | 'session' | 'ephemeral';
   isConfigured: boolean;
 }
 
@@ -134,10 +136,33 @@ export function resolveMpesaConfig(
     }
   }
 
+  const explicitCallbackSecret = (env.MPESA_CALLBACK_SECRET ?? '').trim();
+  const sessionFallbackSecret = (env.SESSION_SECRET ?? '').trim();
+  const callbackSecretSource: 'env' | 'session' | 'ephemeral' =
+    explicitCallbackSecret.length >= 16
+      ? 'env'
+      : sessionFallbackSecret.length >= 16
+        ? 'session'
+        : 'ephemeral';
   const callbackSecret =
-    (env.MPESA_CALLBACK_SECRET ?? '').trim() ||
-    (env.SESSION_SECRET ?? '').trim() ||
-    EPHEMERAL_CALLBACK_KEY;
+    explicitCallbackSecret.length >= 16
+      ? explicitCallbackSecret
+      : sessionFallbackSecret.length >= 16
+        ? sessionFallbackSecret
+        : EPHEMERAL_CALLBACK_KEY;
+
+  let callbackIsHttps = false;
+  if (callbackBaseUrl) {
+    try {
+      callbackIsHttps = new URL(callbackBaseUrl).protocol === 'https:';
+    } catch {
+      callbackIsHttps = false;
+    }
+  }
+
+  const productionSecurityOk =
+    mpesaEnv !== 'production' ||
+    (callbackIsHttps && callbackSecretSource !== 'ephemeral');
 
   const isConfigured = Boolean(
     consumerKey &&
@@ -146,7 +171,8 @@ export function resolveMpesaConfig(
       resolvedPartyB &&
       passkey &&
       /^\d{4,10}$/.test(shortCode) &&
-      /^\d{4,10}$/.test(resolvedPartyB)
+      /^\d{4,10}$/.test(resolvedPartyB) &&
+      productionSecurityOk
   );
 
   return {
@@ -161,6 +187,8 @@ export function resolveMpesaConfig(
     transactionType,
     callbackBaseUrl,
     callbackSecret,
+    callbackIsHttps,
+    callbackSecretSource,
     isConfigured,
   };
 }

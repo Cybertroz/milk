@@ -13,6 +13,7 @@ export interface StoredTotpVaultConfig {
   lastUsedStep: number | null;
   recoveryHashes: string[];
   enabledAt?: string;
+  pendingReauthAt?: number;
 }
 
 export interface StoredIntegrationsConfig {
@@ -666,13 +667,27 @@ export function decryptJsonPayload<T>(encoded: string, keyMaterial: string): T |
 async function resolveVaultKey(dataDir: string): Promise<string> {
   const envKey = (process.env.CREDENTIALS_ENCRYPTION_KEY || process.env.SESSION_SECRET || '').trim();
   if (envKey.length >= 16) return envKey;
+
+  const isProdRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
   await fs.mkdir(dataDir, { recursive: true });
   const keyPath = path.join(dataDir, 'master.key');
   try {
     const existing = (await fs.readFile(keyPath, 'utf8')).trim();
-    if (existing.length >= 32) return existing;
+    if (existing.length >= 32) {
+      if (isProdRuntime) {
+        console.warn(
+          '[security] Using legacy master.key file in production. Set CREDENTIALS_ENCRYPTION_KEY in hosting secrets.'
+        );
+      }
+      return existing;
+    }
   } catch {
-    // create new key below
+    // No existing local key file
+  }
+  if (isProdRuntime) {
+    throw new Error(
+      'CREDENTIALS_ENCRYPTION_KEY (or SESSION_SECRET, at least 16 characters) must be configured in production environment secrets.'
+    );
   }
   const generated = crypto.randomBytes(32).toString('hex');
   await fs.writeFile(keyPath, generated, { mode: 0o600 });

@@ -1305,6 +1305,7 @@ export function AdminDispatchPage({
             actor={unlockedActor || getAdminRoleLabel(adminRole)}
             getAuthHeaders={buildAdminFetchHeaders}
             onTotpChanged={() => void checkAdminStatus()}
+            onTokenRotated={(nextToken) => setAdminToken(nextToken)}
           />
         )}
 

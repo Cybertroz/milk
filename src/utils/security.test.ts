@@ -21,11 +21,13 @@ import {
   createSignedEmailSessionToken,
   generateSecureOrderNumber,
   generateSecureQuoteNumber,
+  isPreviewHost,
   toPublicOrderReceipt,
   verifyRecordAccess,
   verifySignedAdminSessionToken,
   verifySignedEmailSessionToken,
 } from './serverSecurity';
+import { resolveMpesaConfig } from './mpesa';
 
 test('sanitizeTextInput strips control characters and enforces max length', () => {
   const dirty = '  Wanjiku\u0000\r\nKamau\x7f\tLtd  ';
@@ -228,6 +230,18 @@ test('buildSecurityHeaders preserves preview iframe while applying CSP and brows
   assert.ok(
     devHeaders['Content-Security-Policy'].includes("script-src 'self' 'unsafe-inline'")
   );
+
+  const standaloneHeaders = buildSecurityHeaders({
+    isDev: false,
+    isHttps: true,
+    allowStandaloneFrameDeny: true,
+  });
+  assert.equal(standaloneHeaders['X-Frame-Options'], 'DENY');
+  assert.ok(standaloneHeaders['Content-Security-Policy'].includes("frame-ancestors 'none'"));
+
+  assert.equal(isPreviewHost('ais-dev-abc123.europe-west2.run.app'), true);
+  assert.equal(isPreviewHost('localhost:3000'), true);
+  assert.equal(isPreviewHost('shop.limurudairy.co.ke'), false);
 });
 
 test('buildWhatsAppOrderUrl strips newline/control characters from customer inputs', () => {
@@ -268,38 +282,86 @@ test('EmailOtpStore issues 6-digit OTPs, enforces attempts, and verifies cleanly
   assert.equal(replay.ok, false);
 });
 
-test('HMAC email session tokens verify cleanly and reject tampering', () => {
+test('HMAC email session tokens preserve authMethod and reject tampering', () => {
   const token = createSignedEmailSessionToken({
     email: 'member@limurudairy.co.ke',
     displayName: 'Member',
     signedInAt: '2026-11-23T00:00:00.000Z',
+    authMethod: 'email-otp',
   });
   const verified = verifySignedEmailSessionToken(token);
   assert.equal(verified?.email, 'member@limurudairy.co.ke');
   assert.equal(verified?.displayName, 'Member');
+  assert.equal(verified?.authMethod, 'email-otp');
+
+  const googleToken = createSignedEmailSessionToken({
+    email: 'owner@limurudairy.co.ke',
+    displayName: 'Owner',
+    signedInAt: '2026-11-23T00:00:00.000Z',
+    authMethod: 'google',
+  });
+  assert.equal(verifySignedEmailSessionToken(googleToken)?.authMethod, 'google');
 
   const tampered = `${token.slice(0, -1)}${token.endsWith('a') ? 'b' : 'a'}`;
   assert.equal(verifySignedEmailSessionToken(tampered), null);
 });
 
-test('HMAC admin session tokens verify cleanly and reject blank actors, tampering, and expiry', () => {
+test('HMAC admin session tokens enforce sessionVersion and reject blank actors, tampering, and expiry', () => {
   const now = 1_700_000_000_000;
-  const validToken = createSignedAdminSessionToken('owner-admin', now);
+  const validToken = createSignedAdminSessionToken('owner-admin', now, 'owner', 'owner-admin', 3);
   const ownerVerified = verifySignedAdminSessionToken(validToken, now + 1000);
   assert.equal(ownerVerified?.actor, 'owner-admin');
   assert.equal(ownerVerified?.role, 'owner');
+  assert.equal(ownerVerified?.sv, 3);
+  assert.equal(ownerVerified?.iat, now);
   assert.equal(verifySignedAdminSessionToken(validToken, now + 13 * 60 * 60_000), null);
 
   const dispatchToken = createSignedAdminSessionToken('dispatch-clerk', now, 'dispatcher');
   const dispatchVerified = verifySignedAdminSessionToken(dispatchToken, now + 1000);
   assert.equal(dispatchVerified?.actor, 'dispatch-clerk');
   assert.equal(dispatchVerified?.role, 'dispatcher');
+  assert.equal(dispatchVerified?.sv, 1);
 
   const tampered = `${validToken.slice(0, -1)}${validToken.endsWith('a') ? 'b' : 'a'}`;
   assert.equal(verifySignedAdminSessionToken(tampered, now + 1000), null);
 
   const blankActorToken = createSignedAdminSessionToken('   ', now);
   assert.equal(verifySignedAdminSessionToken(blankActorToken, now + 1000), null);
+});
+
+test('resolveMpesaConfig enforces HTTPS callback URL and explicit secret in production', () => {
+  const baseEnv = {
+    MPESA_ENV: 'production',
+    MPESA_CONSUMER_KEY: 'key123',
+    MPESA_CONSUMER_SECRET: 'secret123',
+    MPESA_SHORTCODE: '174379',
+    MPESA_PASSKEY: 'passkey123',
+    MPESA_TILL_NUMBER: '174379',
+  };
+
+  const missingSecret = resolveMpesaConfig({
+    ...baseEnv,
+    MPESA_CALLBACK_URL: 'https://shop.limurudairy.co.ke/api/mpesa/callback',
+  });
+  assert.equal(missingSecret.callbackSecretSource, 'ephemeral');
+  assert.equal(missingSecret.isConfigured, false);
+
+  const httpCallback = resolveMpesaConfig({
+    ...baseEnv,
+    MPESA_CALLBACK_URL: 'http://shop.limurudairy.co.ke/api/mpesa/callback',
+    MPESA_CALLBACK_SECRET: 'super-secret-callback-key-1234',
+  });
+  assert.equal(httpCallback.callbackIsHttps, false);
+  assert.equal(httpCallback.isConfigured, false);
+
+  const validProd = resolveMpesaConfig({
+    ...baseEnv,
+    MPESA_CALLBACK_URL: 'https://shop.limurudairy.co.ke/api/mpesa/callback',
+    MPESA_CALLBACK_SECRET: 'super-secret-callback-key-1234',
+  });
+  assert.equal(validProd.callbackIsHttps, true);
+  assert.equal(validProd.callbackSecretSource, 'env');
+  assert.equal(validProd.isConfigured, true);
 });
 
 test('createOrderReceipt stores sanitized customerEmail on confirmed orders', () => {
