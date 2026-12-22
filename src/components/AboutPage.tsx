@@ -120,34 +120,34 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
             {siteContent.about.managerHeading}
           </h2>
 
-          <div className="mt-10 layout-split-5-7 gap-10 items-center">
+          <div className="mt-10 layout-split-8-4 gap-6 lg:gap-10 items-center">
             <div>
-              <div className="bg-[#d6ebf8] rounded-2xl p-3 border border-[#7ec8f2] shadow-[0_20px_50px_-24px_rgba(10,74,120,0.22)]">
+              <div className="bg-[#d6ebf8] rounded-2xl p-2 sm:p-2.5 border border-[#7ec8f2] shadow-[0_20px_50px_-24px_rgba(10,74,120,0.22)]">
                 <ResilientImage
                   src={siteContent.about.managerImage}
                   alt={siteContent.about.managerImageAlt}
                   loading="lazy"
-                  className="w-full rounded-xl aspect-[4/3] object-cover object-[50%_18%]"
+                  className="w-full rounded-xl aspect-[3/2] object-cover object-[55%_18%]"
                 />
-                <div className="pt-3 px-1 text-xs font-semibold text-[#0d2433]/80">
+                <div className="pt-2.5 px-1 text-xs font-semibold text-[#0d2433]/80">
                   {siteContent.about.managerCaption}
                 </div>
               </div>
             </div>
 
-            <div className="space-y-4">
-              <blockquote className="bg-[#d8eefb] border border-[#7ec8f2] rounded-xl p-5 text-lg sm:text-xl font-semibold text-[#0d2433] leading-relaxed">
+            <div className="space-y-3.5">
+              <blockquote className="bg-[#d8eefb] border border-[#7ec8f2] rounded-xl p-4 sm:p-5 text-base sm:text-lg font-semibold text-[#0d2433] leading-relaxed">
                 {siteContent.about.managerQuote}
               </blockquote>
               {siteContent.about.managerParagraphs.map((para, idx) => (
                 <p
                   key={idx}
-                  className="text-sm sm:text-base leading-[1.75] text-[#0d2433]/80"
+                  className="text-sm sm:text-[15px] leading-[1.7] text-[#0d2433]/80"
                 >
                   {para}
                 </p>
               ))}
-              <div className="pt-2 text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
+              <div className="pt-1.5 text-xs font-bold uppercase tracking-[0.16em] text-[#0a74b5]">
                 {siteContent.about.managerRole}
               </div>
             </div>
